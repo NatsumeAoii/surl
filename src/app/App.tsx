@@ -32,23 +32,6 @@ const CookieConsent = lazy(() => import('../components/CookieConsent.tsx'));
 
 export default function App() {
     const [theme, toggleTheme] = useTheme();
-    // TEMPORARY: create-screen redesign prototypes, removed once a direction is chosen.
-    const [prototype, setPrototype] = useState<'a' | 'b' | 'c'>(() => {
-        try {
-            const stored = localStorage.getItem('surl-create-prototype');
-            return stored === 'b' || stored === 'c' ? stored : 'a';
-        } catch {
-            return 'a';
-        }
-    });
-
-    useEffect(() => {
-        try {
-            localStorage.setItem('surl-create-prototype', prototype);
-        } catch {
-            // Prototype preference persistence is best-effort.
-        }
-    }, [prototype]);
 
     const [longUrl, setLongUrl] = useState('');
     const [alias, setAlias] = useState('');
@@ -258,34 +241,7 @@ export default function App() {
               : activeModeLabel;
 
     return (
-        <div className={`app app--proto-${prototype}`}>
-            <div className="prototype-bar" role="group" aria-label="Create screen prototype">
-                <span>Prototype:</span>
-                <button
-                    type="button"
-                    className="prototype-bar__option"
-                    aria-pressed={prototype === 'a'}
-                    onClick={() => setPrototype('a')}
-                >
-                    A · Brand refresh
-                </button>
-                <button
-                    type="button"
-                    className="prototype-bar__option"
-                    aria-pressed={prototype === 'b'}
-                    onClick={() => setPrototype('b')}
-                >
-                    B · Single column
-                </button>
-                <button
-                    type="button"
-                    className="prototype-bar__option"
-                    aria-pressed={prototype === 'c'}
-                    onClick={() => setPrototype('c')}
-                >
-                    C · Dark console
-                </button>
-            </div>
+        <div className="app">
             <p className="expiry-notice">
                 <ClockIcon />
                 Every short URL expires and is removed after 28 days.
