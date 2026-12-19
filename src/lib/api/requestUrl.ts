@@ -41,6 +41,9 @@ export function parseScriptUrl(scriptUrl: string): URL {
 }
 
 export function serializeParams(params: ScriptParams): Record<string, string> {
+    if (!params || typeof params !== 'object' || Array.isArray(params)) {
+        throw new ApiError('INVALID_REQUEST', 'Request parameters are invalid.');
+    }
     const serialized: Record<string, string> = {};
     for (const [key, value] of Object.entries(params)) {
         if (value === undefined || value === null) continue;

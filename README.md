@@ -12,6 +12,7 @@ https://natsumeaoii.github.io/surl/
 
 - Shortens a single URL or a batch of up to 10 URLs.
 - Supports custom aliases, random aliases, QR codes, expiry dates, and password-protected links.
+- Enforces a 28-day maximum expiry at creation (backend validation) and supports extending owned links (backend rules apply).
 - Uses a GitHub Pages `404.html` fallback to resolve short aliases.
 - Stores link data in a Google Sheet through a Google Apps Script web app.
 - Provides a redirect preview page and abuse report flow.
@@ -72,18 +73,7 @@ If the Apps Script deployment changes, update:
 
 ## Google Apps Script Setup
 
-1. Create a Google Sheet.
-2. Add a tab named `database`.
-3. Open `Extensions > Apps Script`.
-4. Paste the full contents of `apps-script/combined.gs`.
-5. If the script is not bound to the sheet, set `SPREADSHEET_ID` in `apps-script/combined.gs`.
-6. Confirm `BASE_URL` in `apps-script/combined.gs` points to `https://natsumeaoii.github.io/surl/`.
-7. Deploy as a Web App:
-    - Execute as: `Me`
-    - Who has access: `Anyone`
-8. Copy the deployment URL into `public/static-config.js` as `scriptUrl`. Use `.env` `VITE_SCRIPT_URL` only for local React-only overrides.
-
-</details>
+See the canonical step-by-step setup in [docs/QUICK_START.md](docs/QUICK_START.md#apps-script-setup).
 
 ## Commands
 
@@ -94,6 +84,8 @@ npm run lint
 npm run format:check
 npm run build
 npm run validate:deploy
+npm run verify:lockfile
+npm run verify:pages -- https://natsumeaoii.github.io/surl/
 npm audit --audit-level=moderate
 ```
 
@@ -127,6 +119,8 @@ apps-script/
 scripts/
   validate-deploy-artifact.mjs
   verify-deployed-pages.mjs
+  check-package-lock.mjs
+  install-git-hooks.mjs
 tests/
   backend/             Apps Script behavior and sheet-shape tests
   config/              Routing, base-path, and deployment workflow tests
@@ -260,7 +254,7 @@ History is derived from rows in the Google Sheet where the UID column matches th
 <details>
 <summary><strong>Are secrets committed?</strong></summary>
 
-`.env` files are ignored and `.env.example` contains only an example Apps Script URL. `src/lib/config.ts`, `public/404.html`, and `public/report.html` currently include a concrete Apps Script deployment URL as a public client endpoint, not a secret. `apps-script/get.gs` and `apps-script/post.gs` are inert legacy notices; deploy `apps-script/combined.gs`.
+`.env` files are ignored and `.env.example` contains only an example Apps Script URL. `public/static-config.js` contains the concrete Apps Script deployment URL as a public client endpoint, not a secret; `src/lib/config.ts`, `public/404.html`, and `public/report.html` read it at runtime. `apps-script/get.gs` and `apps-script/post.gs` are inert legacy notices; deploy `apps-script/combined.gs`.
 
 </details>
 
@@ -291,4 +285,4 @@ See `CODE_OF_CONDUCT.md`.
 
 ## License
 
-MIT. See `LICENSE` or `LICENSE.md`.
+MIT. See `LICENSE.md`.

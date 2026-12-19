@@ -3,6 +3,7 @@ export { sanitizeAliasInput } from './url/alias.ts';
 export {
     formatExpiry,
     formatLocalDatetime,
+    getMaxExpiryDatetimeLocal,
     getMinExpiryDatetimeLocal,
     toUtcIsoFromDatetimeLocal,
 } from './url/datetime.ts';

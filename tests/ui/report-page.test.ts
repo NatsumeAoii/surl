@@ -22,7 +22,9 @@ describe('report page', () => {
         expect(redirectHtml).not.toContain('var SCRIPT_URL =');
         expect(reportHtml).not.toContain('var API_URL =');
         expect(deployValidator).toContain("'static-config.js'");
+        expect(deployValidator).toContain("'static-api.js'");
         expect(serviceWorker).toContain("'/surl/static-config.js'");
+        expect(serviceWorker).toContain("'/surl/static-api.js'");
         expect(serviceWorker).toContain("'/surl/report.html'");
         expect(serviceWorker).toContain('function isRuntimeConfig(url)');
         expect(serviceWorker).toContain("url.pathname === '/surl/static-config.js'");
@@ -65,27 +67,23 @@ describe('report page', () => {
     });
 
     it('does not start abort timers before optional static configuration is present', () => {
-        const redirectApiStart = redirectHtml.indexOf('function api(action, params)');
-        const redirectApiEnd = redirectHtml.indexOf('function isSafeHttpUrl', redirectApiStart);
-        const redirectApi = redirectHtml.slice(redirectApiStart, redirectApiEnd);
+        const staticApi = readProjectFile('public/static-api.js');
         const reportNetworkStart = reportHtml.indexOf('function getNetworkContext()');
         const reportNetworkEnd = reportHtml.indexOf(
             'function api(action, payload)',
             reportNetworkStart,
         );
         const reportNetwork = reportHtml.slice(reportNetworkStart, reportNetworkEnd);
-        const reportApiStart = reportHtml.indexOf('function api(action, payload)');
-        const reportApiEnd = reportHtml.indexOf('function getSelectedReason', reportApiStart);
-        const reportApi = reportHtml.slice(reportApiStart, reportApiEnd);
 
-        expect(redirectApi.indexOf('if (!scriptUrl)')).toBeLessThan(
-            redirectApi.indexOf('new AbortController()'),
+        expect(staticApi.indexOf('if (!scriptUrl)')).toBeLessThan(
+            staticApi.indexOf('new AbortController()'),
         );
         expect(reportNetwork.indexOf('if (!networkLookupUrl)')).toBeLessThan(
             reportNetwork.indexOf('new AbortController()'),
         );
-        expect(reportApi.indexOf('if (!apiUrl)')).toBeLessThan(
-            reportApi.indexOf('new AbortController()'),
+        expect(redirectHtml).toContain('window.SURLStaticApi.api(');
+        expect(reportHtml).toContain(
+            'window.SURLStaticApi.api(apiUrl, REQUEST_TIMEOUT_MS, action, payload)',
         );
     });
 

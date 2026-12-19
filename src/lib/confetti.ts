@@ -20,6 +20,8 @@ interface Particle {
 const COLORS = ['#818cf8', '#34d399', '#fbbf24', '#f87171', '#a78bfa', '#22d3ee', '#fb923c'];
 
 export function fireConfetti(originX?: number, originY?: number): void {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
     const canvas = document.createElement('canvas');
     canvas.style.cssText = 'position:fixed;inset:0;z-index:9999;pointer-events:none';
     canvas.width = window.innerWidth;

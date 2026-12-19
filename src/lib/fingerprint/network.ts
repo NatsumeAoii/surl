@@ -68,12 +68,38 @@ export function toNetworkParams(context: NetworkContext): NetworkParams {
     };
 }
 
+const networkParamsCache = new WeakMap<typeof fetch, Map<string, Promise<NetworkParams>>>();
+
 export async function getNetworkParams(
     fetchImpl: typeof fetch = fetch,
     timeoutMs: number = NETWORK_LOOKUP_TIMEOUT_MS,
     lookupUrl: string = NETWORK_LOOKUP_URL,
 ): Promise<NetworkParams> {
-    return toNetworkParams(await getNetworkContext(fetchImpl, timeoutMs, lookupUrl));
+    if (!lookupUrl) return {};
+
+    let byUrl = networkParamsCache.get(fetchImpl);
+    if (!byUrl) {
+        byUrl = new Map();
+        networkParamsCache.set(fetchImpl, byUrl);
+    }
+
+    let pending = byUrl.get(lookupUrl);
+    if (!pending) {
+        pending = getNetworkContext(fetchImpl, timeoutMs, lookupUrl)
+            .then((context) => {
+                const params = toNetworkParams(context);
+                if (Object.keys(params).length === 0) {
+                    byUrl?.delete(lookupUrl);
+                }
+                return params;
+            })
+            .catch((error) => {
+                byUrl?.delete(lookupUrl);
+                throw error;
+            });
+        byUrl.set(lookupUrl, pending);
+    }
+    return pending;
 }
 
 function compactNetworkContext(context: NetworkContext): NetworkContext {

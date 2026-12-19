@@ -2,7 +2,7 @@
 
 All notable changes to SURL / S.url are documented here.
 
-## [1.0.3]
+## [1.0.3] - 2026-12-16
 
 ### Added
 

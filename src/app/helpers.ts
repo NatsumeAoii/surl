@@ -2,6 +2,7 @@ import { ApiError } from '../lib/api.ts';
 import { config } from '../lib/config.ts';
 import { appendAnalytics } from '../lib/fingerprint.ts';
 import { MAX_ALIAS_LENGTH } from '../lib/url.ts';
+import type { HistoryLink } from './types.ts';
 
 export function generateAlias(length: number = config.aliasLength): string {
     const chars = config.aliasChars;
@@ -20,6 +21,15 @@ export function generateAlias(length: number = config.aliasLength): string {
     }
 
     return alias;
+}
+
+export function canExtendHistoryLink(link: HistoryLink, nowMs = Date.now()): boolean {
+    const dayMs = 24 * 60 * 60 * 1000;
+    const expiryMs = link.expiry ? Date.parse(link.expiry) : NaN;
+    const createdMs = Date.parse(link.created);
+    if (link.isExpired || Number.isNaN(expiryMs) || Number.isNaN(createdMs)) return false;
+    if (expiryMs >= createdMs + 50 * dayMs) return false;
+    return expiryMs - nowMs >= 7 * dayMs;
 }
 
 export function getApiErrorMessage(error: unknown): string {

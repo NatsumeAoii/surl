@@ -1,4 +1,12 @@
-export type ScriptAction = 'write' | 'bulk' | 'history' | 'preview' | 'read' | 'report';
+export type ScriptAction =
+    | 'write'
+    | 'bulk'
+    | 'history'
+    | 'preview'
+    | 'read'
+    | 'report'
+    | 'delete'
+    | 'extend';
 export type ScriptParamValue = string | number | boolean | null | undefined;
 export type ScriptParams = Record<string, ScriptParamValue>;
 

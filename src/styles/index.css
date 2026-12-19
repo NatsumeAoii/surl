@@ -11,19 +11,22 @@
     --primary: #176b87;
     --primary-hover: #10566d;
     --primary-soft: rgba(23, 107, 135, 0.12);
-    --accent: #b7832f;
+    --accent: #7d5a16;
     --accent-soft: rgba(183, 131, 47, 0.14);
     --success: #247a56;
     --success-hover: #1b6043;
     --success-soft: rgba(36, 122, 86, 0.12);
     --danger: #c2413b;
+    --danger-hover: #a93430;
     --danger-soft: rgba(194, 65, 59, 0.1);
     --shadow-panel: 0 18px 50px rgba(25, 35, 45, 0.08);
     --shadow-soft: 0 8px 24px rgba(25, 35, 45, 0.06);
     --toast-bg: #15181f;
     --toast-text: #ffffff;
     --radius: 8px;
-    --transition: 0.2s ease;
+    --transition: 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    --transition-fast: 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+    --transition-exit: 0.15s cubic-bezier(0.4, 0, 1, 1);
     --tooltip-delay: 1s;
 }
 
@@ -45,6 +48,7 @@
     --success-hover: #8bdbb3;
     --success-soft: rgba(105, 199, 154, 0.14);
     --danger: #ef8b84;
+    --danger-hover: #f5a49e;
     --danger-soft: rgba(239, 139, 132, 0.13);
     --shadow-panel: 0 18px 50px rgba(0, 0, 0, 0.28);
     --shadow-soft: 0 8px 24px rgba(0, 0, 0, 0.24);
@@ -101,6 +105,24 @@ a {
     flex-direction: column;
 }
 
+.expiry-notice {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 16px;
+    background: var(--primary-soft);
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 650;
+    text-align: center;
+}
+
+.expiry-notice svg {
+    flex-shrink: 0;
+}
+
 .topbar {
     width: min(1180px, calc(100% - 32px));
     margin: 0 auto;
@@ -153,7 +175,6 @@ a {
 }
 
 .brand-subtitle,
-.profile-note,
 .form-group label,
 .char-counter,
 .field-preview,
@@ -216,10 +237,10 @@ a {
     display: grid;
     place-items: center;
     transition:
-        background var(--transition),
-        border-color var(--transition),
-        color var(--transition),
-        transform var(--transition);
+        background var(--transition-fast),
+        border-color var(--transition-fast),
+        color var(--transition-fast),
+        transform var(--transition-fast);
     position: relative;
 }
 
@@ -245,6 +266,7 @@ a {
 .advanced-toggle:focus-visible,
 .field-clear:focus-visible,
 .share-btn:focus-visible,
+.alias-slider:focus-visible,
 .form-input:focus {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
@@ -300,8 +322,7 @@ a {
     transform: translateY(6px);
 }
 
-.panel-header,
-.profile-header {
+.panel-header {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
@@ -309,8 +330,7 @@ a {
     margin-bottom: 18px;
 }
 
-.panel-header h2,
-.profile-header h2 {
+.panel-header h2 {
     font-size: 24px;
     line-height: 1.2;
     letter-spacing: 0;
@@ -341,9 +361,9 @@ a {
     gap: 8px;
     font-weight: 800;
     transition:
-        background var(--transition),
-        color var(--transition),
-        box-shadow var(--transition);
+        background var(--transition-fast),
+        color var(--transition-fast),
+        box-shadow var(--transition-fast);
 }
 
 .mode-tab:hover {
@@ -472,8 +492,8 @@ a {
 .alias-slider::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 18px;
-    height: 18px;
+    width: 24px;
+    height: 24px;
     background: var(--primary);
     border: 3px solid var(--surface);
     border-radius: 50%;
@@ -481,8 +501,8 @@ a {
 }
 
 .alias-slider::-moz-range-thumb {
-    width: 18px;
-    height: 18px;
+    width: 24px;
+    height: 24px;
     background: var(--primary);
     border: 3px solid var(--surface);
     border-radius: 50%;
@@ -503,8 +523,8 @@ a {
     padding: 0 12px;
     font-weight: 800;
     transition:
-        background var(--transition),
-        border-color var(--transition);
+        background var(--transition-fast),
+        border-color var(--transition-fast);
 }
 
 .advanced-toggle:hover {
@@ -565,10 +585,10 @@ a {
     justify-content: center;
     gap: 8px;
     transition:
-        background var(--transition),
-        color var(--transition),
-        box-shadow var(--transition),
-        transform var(--transition);
+        background var(--transition-fast),
+        color var(--transition-fast),
+        box-shadow var(--transition-fast),
+        transform var(--transition-fast);
 }
 
 .btn-primary {
@@ -594,6 +614,21 @@ a {
 
 .btn-success:hover {
     background: var(--success-hover);
+}
+
+.btn-danger {
+    background: var(--danger);
+    color: #fff;
+}
+
+.btn-danger:hover {
+    background: var(--danger-hover);
+}
+
+[data-theme='dark'] .btn-primary,
+[data-theme='dark'] .btn-success,
+[data-theme='dark'] .btn-danger {
+    color: #101318;
 }
 
 .btn-ghost {
@@ -665,11 +700,12 @@ a {
 
 .request-progress__bar-fill {
     display: block;
-    min-width: 8px;
+    width: 100%;
     height: 100%;
     border-radius: inherit;
     background: linear-gradient(90deg, var(--primary), var(--success));
-    transition: width 0.35s ease;
+    transform-origin: left center;
+    transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .request-progress p {
@@ -698,7 +734,8 @@ a {
     bottom: calc(100% + 8px);
     left: 50%;
     z-index: 30;
-    transform: translateX(-50%);
+    transform: translateX(-50%) scale(0.96);
+    transform-origin: bottom center;
     width: max-content;
     max-width: min(260px, calc(100vw - 32px));
     padding: 6px 9px;
@@ -715,6 +752,7 @@ a {
     pointer-events: none;
     transition:
         opacity var(--transition),
+        transform var(--transition-fast),
         visibility var(--transition);
     transition-delay: 0s;
 }
@@ -729,13 +767,19 @@ a {
     right: calc(100% + 8px);
     bottom: auto;
     left: auto;
-    transform: translateY(-50%);
+    transform: translateY(-50%) scale(0.96);
+    transform-origin: left center;
 }
 
 [data-tooltip]:is(:hover, :focus-visible)::after {
     opacity: 1;
     visibility: visible;
+    transform: translateX(-50%) scale(1);
     transition-delay: var(--tooltip-delay);
+}
+
+[data-tooltip][data-tooltip-position='left']:is(:hover, :focus-visible)::after {
+    transform: translateY(-50%) scale(1);
 }
 
 .result-view {
@@ -918,11 +962,6 @@ a {
     gap: 10px;
 }
 
-.history-view {
-    display: grid;
-    gap: 16px;
-}
-
 .profile-menu {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -946,9 +985,9 @@ a {
     gap: 2px;
     font-weight: 850;
     transition:
-        background var(--transition),
-        color var(--transition),
-        box-shadow var(--transition);
+        background var(--transition-fast),
+        color var(--transition-fast),
+        box-shadow var(--transition-fast);
 }
 
 .profile-menu__item span {
@@ -1018,6 +1057,7 @@ a {
     min-height: 220px;
     display: grid;
     place-items: center;
+    gap: 12px;
     text-align: center;
     color: var(--text-muted);
 }
@@ -1055,20 +1095,6 @@ a {
 .profile-panel--menu {
     display: grid;
     gap: 10px;
-}
-
-.profile-panel--compact {
-    box-shadow: var(--shadow-soft);
-}
-
-.profile-header {
-    display: grid;
-    gap: 3px;
-    margin-bottom: 14px;
-}
-
-.profile-header h2 {
-    font-size: 19px;
 }
 
 .preview-link {
@@ -1135,10 +1161,6 @@ a {
     font-size: 13px;
 }
 
-.profile-note {
-    font-size: 14px;
-}
-
 .footer {
     width: min(1180px, calc(100% - 32px));
     margin: 0 auto;
@@ -1167,10 +1189,12 @@ a {
 }
 
 .toast {
+    display: flex;
+    align-items: center;
     position: fixed;
     bottom: 28px;
     left: 50%;
-    z-index: 100;
+    z-index: 300;
     transform: translateX(-50%) translateY(14px);
     padding: 10px 16px;
     border-radius: var(--radius);
@@ -1189,6 +1213,36 @@ a {
 .toast.visible {
     opacity: 1;
     transform: translateX(-50%) translateY(0);
+}
+
+.toast-close {
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    margin: -6px -10px -6px 4px;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: inherit;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.toast-close:hover {
+    background: rgba(127, 127, 127, 0.18);
+}
+
+.delete-confirm {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.delete-confirm__prompt {
+    font-size: 13px;
+    font-weight: 750;
 }
 
 .cookie-banner {
@@ -1210,8 +1264,8 @@ a {
     opacity: 0;
     transform: translateY(8px);
     transition:
-        opacity var(--transition),
-        transform var(--transition);
+        opacity var(--transition-exit),
+        transform var(--transition-exit);
 }
 
 .cookie-banner__icon {
@@ -1370,6 +1424,240 @@ a {
     .profile-menu__body.history-panel__body {
         max-height: 300px;
     }
+}
+
+/* TEMPORARY create-screen redesign prototypes — remove the switcher and the
+   losing variants once a direction is chosen. */
+
+.prototype-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px dashed var(--border-strong);
+    background: var(--surface-soft);
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.prototype-bar__option {
+    min-height: 32px;
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.prototype-bar__option[aria-pressed='true'] {
+    background: #17172a;
+    border-color: #17172a;
+    color: #eaeaf2;
+}
+
+.prototype-bar__option:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.url-input-wrap {
+    position: relative;
+}
+
+.url-input-wrap > svg {
+    position: absolute;
+    top: 50%;
+    left: 14px;
+    transform: translateY(-50%);
+    color: var(--primary);
+    pointer-events: none;
+}
+
+.url-input-wrap input.form-input {
+    padding-left: 44px;
+}
+
+.advanced-toggle__summary {
+    margin-left: auto;
+    color: var(--text-muted);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.tool-panel--create .panel-header h2 {
+    font-size: 26px;
+}
+
+.command-form--create {
+    gap: 20px;
+}
+
+.command-form--create .form-group label {
+    color: var(--text);
+    font-size: 13px;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+/* Prototype A — brand refresh: indigo palette, pill tabs, gradient primary. */
+.app--proto-a .brand-mark {
+    background: linear-gradient(135deg, #4f46e5, #7c3aed);
+    border-color: transparent;
+    color: #fff;
+}
+
+.app--proto-a .tool-panel--create {
+    --primary: #4f46e5;
+    --primary-hover: #4338ca;
+    --primary-soft: rgba(79, 70, 229, 0.12);
+    --accent: #92400e;
+    --accent-soft: rgba(146, 64, 14, 0.12);
+    --radius: 12px;
+    padding: 28px;
+}
+
+[data-theme='dark'] .app--proto-a .tool-panel--create {
+    --primary: #818cf8;
+    --primary-hover: #a5a8fc;
+    --primary-soft: rgba(129, 140, 248, 0.16);
+    --accent: #d4a552;
+    --accent-soft: rgba(212, 165, 82, 0.15);
+}
+
+.app--proto-a .tool-panel--create .mode-tabs {
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--surface-strong);
+}
+
+.app--proto-a .tool-panel--create .mode-tab {
+    border-radius: 999px;
+}
+
+.app--proto-a .tool-panel--create .mode-tab--active {
+    background: var(--primary);
+    color: #fff;
+}
+
+[data-theme='dark'] .app--proto-a .tool-panel--create .mode-tab--active {
+    color: #0f0f1a;
+}
+
+.app--proto-a .command-form--create input.form-input {
+    min-height: 52px;
+    background: var(--surface);
+}
+
+.app--proto-a .command-form--create .form-input:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px var(--primary-soft);
+}
+
+.app--proto-a .command-form--create .btn-primary {
+    min-height: 52px;
+    background: linear-gradient(135deg, #4f46e5, #7c3aed);
+    color: #fff;
+    font-size: 16px;
+}
+
+.app--proto-a .command-form--create .btn-primary:hover {
+    background: linear-gradient(135deg, #4338ca, #6d28d9);
+}
+
+[data-theme='dark'] .app--proto-a .command-form--create .btn-primary {
+    background: var(--primary);
+}
+
+[data-theme='dark'] .app--proto-a .command-form--create .btn-primary:hover {
+    background: var(--primary-hover);
+}
+
+/* Prototype B — single column: centered narrow tool, flat and spacious. */
+.app--proto-b .workspace {
+    grid-template-columns: minmax(0, 780px);
+    justify-content: center;
+}
+
+.app--proto-b .workspace-side {
+    position: static;
+}
+
+.app--proto-b .brand-mark {
+    background: transparent;
+    border: 1.5px solid var(--primary);
+    color: var(--primary);
+}
+
+.app--proto-b .tool-panel--create {
+    --radius: 16px;
+    padding: 32px;
+    box-shadow: var(--shadow-soft);
+}
+
+.app--proto-b .tool-panel--create .panel-header h2 {
+    font-size: 30px;
+    letter-spacing: -0.02em;
+}
+
+.app--proto-b .command-form--create {
+    gap: 22px;
+}
+
+.app--proto-b .command-form--create input.form-input {
+    min-height: 54px;
+}
+
+.app--proto-b .command-form--create .btn-primary {
+    min-height: 54px;
+    font-size: 16px;
+}
+
+/* Prototype C — dark console: the create panel is always dark and mono. */
+.app--proto-c .brand-mark {
+    background: #17172a;
+    border-color: #2d2d48;
+    color: #818cf8;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.app--proto-c .tool-panel--create {
+    --surface: #17172a;
+    --surface-soft: #1f1f3a;
+    --surface-strong: #2a2a4a;
+    --text: #eaeaf2;
+    --text-muted: #a8abc6;
+    --border: #2d2d48;
+    --border-strong: #3d3d63;
+    --primary: #818cf8;
+    --primary-hover: #a5a8fc;
+    --primary-soft: rgba(129, 140, 248, 0.16);
+    --accent: #d4a552;
+    --accent-soft: rgba(212, 165, 82, 0.15);
+    --radius: 10px;
+    background: #17172a;
+    color: #eaeaf2;
+    color-scheme: dark;
+    box-shadow: 0 18px 50px rgba(15, 15, 26, 0.45);
+}
+
+.app--proto-c .command-form--create .form-input {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.app--proto-c .command-form--create .btn-primary {
+    color: #0f0f1a;
+}
+
+.app--proto-c .tool-panel--create .error-msg {
+    background: rgba(248, 113, 113, 0.14);
+    color: #f87171;
 }
 
 @media (prefers-reduced-motion: reduce) {

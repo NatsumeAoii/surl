@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../lib/api.ts';
 import { config } from '../lib/config.ts';
 import { MAX_ALIAS_LENGTH } from '../lib/url.ts';
-import { copyText, generateAlias, getApiErrorMessage, hasNetworkPayload } from './helpers.ts';
+import {
+    canExtendHistoryLink,
+    copyText,
+    generateAlias,
+    getApiErrorMessage,
+    hasNetworkPayload,
+} from './helpers.ts';
 
 describe('app helpers', () => {
     const originalCrypto = globalThis.crypto;
@@ -98,5 +104,29 @@ describe('app helpers', () => {
         expect(textarea.value).toBe('https://example.com');
         expect(fakeDocument.execCommand).toHaveBeenCalledWith('copy');
         expect(textarea.remove).toHaveBeenCalled();
+    });
+
+    it('only allows extension with at least 7 days left and under the 50-day cap', () => {
+        const dayMs = 24 * 60 * 60 * 1000;
+        const createdMs = Date.UTC(2026, 0, 1);
+        const base = {
+            alias: 'abc123',
+            url: 'https://example.com',
+            shortUrl: 'https://example.com/abc123',
+            created: new Date(createdMs).toISOString(),
+            expiry: new Date(createdMs + 28 * dayMs).toISOString(),
+            isExpired: false,
+            isProtected: false,
+        };
+
+        expect(canExtendHistoryLink(base, createdMs + 20 * dayMs)).toBe(true);
+        expect(canExtendHistoryLink(base, createdMs + 22 * dayMs)).toBe(false);
+        expect(
+            canExtendHistoryLink(
+                { ...base, expiry: new Date(createdMs + 50 * dayMs).toISOString() },
+                createdMs + 20 * dayMs,
+            ),
+        ).toBe(false);
+        expect(canExtendHistoryLink({ ...base, isExpired: true }, createdMs)).toBe(false);
     });
 });

@@ -284,6 +284,11 @@
                 border-top: 1px solid var(--border);
             }
 
+            .browser-preview__actions {
+                padding: 10px 12px;
+                border-top: 1px solid var(--border);
+            }
+
             .actions {
                 display: flex;
                 flex-wrap: wrap;
@@ -306,10 +311,13 @@
                 border: 1px solid var(--border);
                 border-radius: var(--radius);
                 cursor: pointer;
+                transition:
+                    background-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+                    border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1);
             }
 
             .button-primary {
-                color: #ffffff;
+                color: #101318;
                 background: var(--primary);
                 border-color: var(--primary);
             }
@@ -469,9 +477,15 @@
                             >
                         </span>
                     </div>
+                    <div class="browser-preview__actions">
+                        <button class="button" id="btn-load-preview" type="button">
+                            Load preview
+                        </button>
+                    </div>
                     <div class="browser-preview__notice">
-                        The preview runs in an isolated sandbox. Some destinations block embedded
-                        previews, but the open button still uses the original URL.
+                        The preview runs in an isolated sandbox and loads only when you ask for it.
+                        Some destinations block embedded previews, but the open button still uses
+                        the original URL.
                     </div>
                 </div>
 
@@ -517,6 +531,7 @@
                     class="input"
                     type="password"
                     id="pwd-input"
+                    aria-label="Link password"
                     placeholder="Enter password"
                     autocomplete="current-password"
                     title="Enter the password for this protected link"
@@ -564,6 +579,7 @@
         </main>
 
         <script src="./static-config.js"></script>
+        <script src="./static-api.js"></script>
         <script>
             (function () {
                 'use strict';
@@ -577,6 +593,8 @@
                 var currentPreviewDomain = '';
                 var currentPreviewExpiry = '';
                 var currentDestinationUrl = '';
+                var previewReadRequestId = 0;
+                var previewFrameFallbackTimer = 0;
 
                 if (slug.indexOf(BASE_PATH) === 0) slug = slug.substring(BASE_PATH.length);
                 slug = slug.replace(/^\/+|\/+$/g, '');
@@ -596,47 +614,29 @@
                 }
 
                 function api(action, params) {
-                    if (!scriptUrl) return Promise.reject(new Error('SCRIPT_URL_MISSING'));
-
-                    var controller = new AbortController();
-                    var timeout = setTimeout(function () {
-                        controller.abort();
-                    }, REQUEST_TIMEOUT_MS);
-                    var url = new URL(scriptUrl);
-                    var body = Object.assign({ action: action }, params || {});
-
-                    Object.keys(body).forEach(function (key) {
-                        if (body[key] !== undefined && body[key] !== null) {
-                            url.searchParams.set(key, String(body[key]));
-                        }
-                    });
-
-                    return fetch(url.toString(), {
-                        method: 'GET',
-                        cache: 'no-store',
-                        redirect: 'follow',
-                        signal: controller.signal,
-                    })
-                        .then(function (response) {
-                            if (!response.ok) throw new Error('HTTP_' + response.status);
-                            return response.json();
-                        })
-                        .finally(function () {
-                            clearTimeout(timeout);
-                        });
+                    if (!window.SURLStaticApi || typeof window.SURLStaticApi.api !== 'function') {
+                        return Promise.reject(new Error('SCRIPT_URL_MISSING'));
+                    }
+                    return window.SURLStaticApi.api(scriptUrl, REQUEST_TIMEOUT_MS, action, params);
                 }
 
                 function isSafeHttpUrl(value) {
-                    try {
-                        var url = new URL(value);
-                        return (
-                            (url.protocol === 'http:' || url.protocol === 'https:') &&
-                            !url.username &&
-                            !url.password
-                        );
-                    } catch (_) {
-                        return false;
-                    }
+                    return window.SURLStaticApi ? window.SURLStaticApi.isSafeHttpUrl(value) : false;
+                }
+
+                function isConfigError(error) {
+                    var message = error && error.message ? String(error.message) : '';
+                    return message === 'SCRIPT_URL_MISSING' || message === 'SCRIPT_URL_INVALID';
+                }
+
+                function isApiObject(value) {
+                    return !!value && typeof value === 'object' && !Array.isArray(value);
+                }
+
+                function formatExpiry(value) {
+                    if (!value) return '';
+                    var date = new Date(value);
+                    return isNaN(date.getTime()) ? '' : date.toLocaleString();
                 }
 
                 function fail(title, message) {
@@ -662,8 +662,8 @@
                         if (currentPreviewDomain) meta.push('Host: ' + currentPreviewDomain);
                     }
 
-                    if (currentPreviewExpiry)
-                        meta.push('Expires ' + new Date(currentPreviewExpiry).toLocaleString());
+                    var formattedExpiry = formatExpiry(currentPreviewExpiry);
+                    if (formattedExpiry) meta.push('Expires ' + formattedExpiry);
                     $('preview-meta').textContent = meta.join(' | ');
                 }
 
@@ -747,6 +747,11 @@
                     var preview = $('browser-preview');
                     var frame = $('preview-frame');
 
+                    if (previewFrameFallbackTimer) {
+                        window.clearTimeout(previewFrameFallbackTimer);
+                        previewFrameFallbackTimer = 0;
+                    }
+                    $('btn-load-preview').hidden = true;
                     preview.hidden = false;
                     preview.classList.add('browser-preview--loading');
                     frame.removeAttribute('src');
@@ -763,15 +768,20 @@
                     var frame = $('preview-frame');
                     var address = $('browser-preview-address');
 
+                    if (previewFrameFallbackTimer) {
+                        window.clearTimeout(previewFrameFallbackTimer);
+                        previewFrameFallbackTimer = 0;
+                    }
                     currentDestinationUrl = '';
                     setOpenDestinationHref('');
+                    $('btn-load-preview').hidden = true;
                     preview.hidden = true;
                     preview.classList.remove('browser-preview--loading');
                     frame.removeAttribute('src');
                     frame.onload = null;
                     address.textContent = '';
 
-                    if (!value || !isSafeHttpUrl(value)) return;
+                    if (typeof value !== 'string' || !value || !isSafeHttpUrl(value)) return;
 
                     currentDestinationUrl = value;
                     setOpenDestinationHref(value);
@@ -781,8 +791,28 @@
                     if (!previewUrl) return;
 
                     preview.hidden = false;
+                    preview.classList.remove('browser-preview--loading');
+                    $('btn-load-preview').hidden = false;
+                    frame.removeAttribute('src');
+                    frame.onload = null;
+                    address.textContent = value;
+                }
+
+                function startDestinationPreviewLoad() {
+                    var preview = $('browser-preview');
+                    var frame = $('preview-frame');
+
+                    var previewUrl = createEmbeddablePreviewUrl(currentDestinationUrl);
+                    if (!previewUrl) return;
+
+                    if (previewFrameFallbackTimer) {
+                        window.clearTimeout(previewFrameFallbackTimer);
+                        previewFrameFallbackTimer = 0;
+                    }
+                    $('btn-load-preview').hidden = true;
                     preview.classList.add('browser-preview--loading');
-                    var fallbackTimer = window.setTimeout(function () {
+                    previewFrameFallbackTimer = window.setTimeout(function () {
+                        previewFrameFallbackTimer = 0;
                         if (
                             frame.getAttribute('src') === previewUrl &&
                             preview.classList.contains('browser-preview--loading')
@@ -795,14 +825,17 @@
                     }, 4500);
 
                     frame.onload = function () {
-                        window.clearTimeout(fallbackTimer);
+                        if (previewFrameFallbackTimer) {
+                            window.clearTimeout(previewFrameFallbackTimer);
+                            previewFrameFallbackTimer = 0;
+                        }
                         preview.classList.remove('browser-preview--loading');
                     };
                     frame.src = previewUrl;
-                    address.textContent = value;
                 }
 
                 function loadDestinationPreview(value) {
+                    var requestId = ++previewReadRequestId;
                     if (value !== null) showDestinationPreviewLoading();
 
                     if (value === null) {
@@ -811,17 +844,69 @@
                     }
 
                     if (value) {
+                        if (!isSafeHttpUrl(value)) {
+                            fail(
+                                'Unsafe destination',
+                                'This short link points to an invalid or unsafe destination and cannot be opened.',
+                            );
+                            return;
+                        }
                         setDestinationPreview(value);
                         return;
                     }
 
                     api('read', { name: slug, password: '' })
                         .then(function (data) {
-                            if (data.ok && data.url) setDestinationPreview(data.url);
-                            else setDestinationPreview('');
+                            if (requestId !== previewReadRequestId) return;
+                            if (!isApiObject(data)) {
+                                fail(
+                                    'Something went wrong',
+                                    'The shortener service returned an unreadable response. Please try again.',
+                                );
+                                return;
+                            }
+                            if (
+                                data.ok &&
+                                typeof data.url === 'string' &&
+                                isSafeHttpUrl(data.url)
+                            ) {
+                                setDestinationPreview(data.url);
+                                return;
+                            }
+                            if (data.code === 'LINK_EXPIRED' || data.error === 'expired') {
+                                fail(
+                                    'Link expired',
+                                    'This short URL has expired and is no longer available.',
+                                );
+                                return;
+                            }
+                            if (data.code === 'PASSWORD_REQUIRED' || data.needsPassword) {
+                                showState('s-password');
+                                $('pwd-input').focus();
+                                return;
+                            }
+                            if (data.ok) {
+                                fail(
+                                    'Unsafe destination',
+                                    'This short link points to an invalid or unsafe destination and cannot be opened.',
+                                );
+                                return;
+                            }
+                            fail(
+                                'Link not found',
+                                'This short URL does not exist or has been removed.',
+                            );
                         })
-                        .catch(function () {
-                            setDestinationPreview('');
+                        .catch(function (error) {
+                            if (requestId !== previewReadRequestId) return;
+                            if (isConfigError(error)) {
+                                fail(
+                                    'Service unavailable',
+                                    'The shortener service is not configured correctly.',
+                                );
+                                return;
+                            }
+                            fail('Network error', 'Could not resolve this link. Please try again.');
                         });
                 }
 
@@ -897,12 +982,31 @@
                     setButtonBusy(triggerButton, true, 'Opening...');
                     return api('read', { name: slug, password: password || '' })
                         .then(function (data) {
-                            if (data.ok && data.url && isSafeHttpUrl(data.url)) {
-                                currentDestinationUrl = data.url;
-                                setOpenDestinationHref(data.url);
-                                openResolvedDestination(data.url, destinationWindow);
+                            if (!isApiObject(data)) {
+                                closeDestinationTab(destinationWindow);
+                                fail(
+                                    'Something went wrong',
+                                    'The shortener service returned an unreadable response. Please try again.',
+                                );
                                 return;
                             }
+
+                            if (data.ok) {
+                                if (typeof data.url === 'string' && isSafeHttpUrl(data.url)) {
+                                    currentDestinationUrl = data.url;
+                                    setOpenDestinationHref(data.url);
+                                    openResolvedDestination(data.url, destinationWindow);
+                                    return;
+                                }
+
+                                closeDestinationTab(destinationWindow);
+                                fail(
+                                    'Unsafe destination',
+                                    'This short link points to an invalid or unsafe destination and cannot be opened.',
+                                );
+                                return;
+                            }
+
                             closeDestinationTab(destinationWindow);
                             if (data.code === 'LINK_EXPIRED' || data.error === 'expired') {
                                 fail(
@@ -925,8 +1029,15 @@
                                 );
                             }
                         })
-                        .catch(function () {
+                        .catch(function (error) {
                             closeDestinationTab(destinationWindow);
+                            if (isConfigError(error)) {
+                                fail(
+                                    'Service unavailable',
+                                    'The shortener service is not configured correctly.',
+                                );
+                                return;
+                            }
                             fail('Network error', 'Could not resolve this link. Please try again.');
                         })
                         .finally(function () {
@@ -939,13 +1050,14 @@
                     event.preventDefault();
                     resolveLink('', prepareDestinationTab(), $('btn-proceed'));
                 };
+                $('btn-load-preview').onclick = startDestinationPreviewLoad;
                 $('btn-report-link').onclick = openReportPage;
                 $('btn-cancel-preview').onclick = goHome;
                 $('btn-cancel-password').onclick = goHome;
                 $('btn-home').onclick = goHome;
 
                 function unlockProtectedLink() {
-                    var password = $('pwd-input').value.trim();
+                    var password = $('pwd-input').value;
                     if (!password) {
                         $('pwd-error').textContent = 'Please enter a password.';
                         $('pwd-error').classList.remove('hidden');
@@ -963,6 +1075,14 @@
 
                 api('preview', { name: slug })
                     .then(function (data) {
+                        if (!isApiObject(data)) {
+                            fail(
+                                'Something went wrong',
+                                'The shortener service returned an unreadable response. Please try again.',
+                            );
+                            return;
+                        }
+
                         if (!data.ok) {
                             fail(
                                 'Link not found',
@@ -985,13 +1105,35 @@
                             return;
                         }
 
-                        currentPreviewDomain = data.domain || '';
-                        currentPreviewExpiry = data.expiry || '';
-                        updateDestinationSummary(data.previewUrl || '');
-                        loadDestinationPreview(data.previewUrl);
-                        showState('s-preview');
+                        currentPreviewDomain = typeof data.domain === 'string' ? data.domain : '';
+                        currentPreviewExpiry = typeof data.expiry === 'string' ? data.expiry : '';
+                        updateDestinationSummary(
+                            typeof data.previewUrl === 'string' ? data.previewUrl : '',
+                        );
+                        var previewIsSafe =
+                            typeof data.previewUrl !== 'string' ||
+                            data.previewUrl === '' ||
+                            isSafeHttpUrl(data.previewUrl);
+                        if (previewIsSafe) {
+                            loadDestinationPreview(
+                                typeof data.previewUrl === 'string' ? data.previewUrl : '',
+                            );
+                            showState('s-preview');
+                        } else {
+                            fail(
+                                'Unsafe destination',
+                                'This short link points to an invalid or unsafe destination and cannot be opened.',
+                            );
+                        }
                     })
-                    .catch(function () {
+                    .catch(function (error) {
+                        if (isConfigError(error)) {
+                            fail(
+                                'Service unavailable',
+                                'The shortener service is not configured correctly.',
+                            );
+                            return;
+                        }
                         fail('Network error', 'Could not load this link. Please try again.');
                     });
             })();

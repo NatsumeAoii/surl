@@ -5,55 +5,54 @@ import {
     useRef,
     lazy,
     Suspense,
-    type FormEvent,
     type ClipboardEvent,
 } from 'react';
-import { callScript } from '../lib/api.ts';
 import { config } from '../lib/config.ts';
-import { getUID, hasConsent, getNetworkParams } from '../lib/fingerprint.ts';
-import { generateQRCodeDataURL } from '../lib/qrcode.ts';
-import { fireConfetti } from '../lib/confetti.ts';
-import { RequestProgress } from './components/RequestProgress.tsx';
-import { BulkResultView, ResultView } from './components/ResultViews.tsx';
+import { getNetworkParams, getUID, hasConsent } from '../lib/fingerprint.ts';
+import { BulkLinkForm } from './components/BulkLinkForm.tsx';
+import { ResultView, BulkResultView } from './components/ResultViews.tsx';
 import { RightPanel } from './components/RightPanel.tsx';
-import { useRequestProgress } from './hooks/useRequestProgress.ts';
+import { SingleLinkForm } from './components/SingleLinkForm.tsx';
+import { useHistory } from './hooks/useHistory.ts';
+import { useShorten } from './hooks/useShorten.ts';
 import { useTheme } from './hooks/useTheme.ts';
-import {
-    copyText,
-    generateAlias,
-    getAnalyticsParams,
-    getApiErrorMessage,
-    hasNetworkPayload,
-} from './helpers.ts';
-import type { AppView, BulkResult, HistoryLink, LinkMode, RightPanelMenu } from './types.ts';
+import { generateAlias } from './helpers.ts';
+import type { AppView, BulkResult, LinkMode, RightPanelMenu } from './types.ts';
 import {
     SunIcon,
     MoonIcon,
-    ChevronIcon,
-    DiceIcon,
     LinkIcon,
     RowsIcon,
     SparkIcon,
+    ClockIcon,
 } from '../components/icons.tsx';
-import {
-    MAX_ALIAS_LENGTH,
-    MAX_PASSWORD_LENGTH,
-    formatExpiry,
-    getMinExpiryDatetimeLocal,
-    normalizeShortUrl,
-    sanitizeAliasInput,
-    toUtcIsoFromDatetimeLocal,
-    validateTargetUrl,
-} from '../lib/url.ts';
+import { validateTargetUrl } from '../lib/url.ts';
 
 const CookieConsent = lazy(() => import('../components/CookieConsent.tsx'));
 
 export default function App() {
     const [theme, toggleTheme] = useTheme();
+    // TEMPORARY: create-screen redesign prototypes, removed once a direction is chosen.
+    const [prototype, setPrototype] = useState<'a' | 'b' | 'c'>(() => {
+        try {
+            const stored = localStorage.getItem('surl-create-prototype');
+            return stored === 'b' || stored === 'c' ? stored : 'a';
+        } catch {
+            return 'a';
+        }
+    });
+
+    useEffect(() => {
+        try {
+            localStorage.setItem('surl-create-prototype', prototype);
+        } catch {
+            // Prototype preference persistence is best-effort.
+        }
+    }, [prototype]);
 
     const [longUrl, setLongUrl] = useState('');
     const [alias, setAlias] = useState('');
-    const [placeholder] = useState(() => generateAlias());
+    const [placeholder, setPlaceholder] = useState(() => generateAlias());
     const [resultUrl, setResultUrl] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
@@ -79,23 +78,21 @@ export default function App() {
     const [resultProtected, setResultProtected] = useState(false);
 
     const [userUid, setUserUid] = useState<string | null>(getUID);
-    const [historyLinks, setHistoryLinks] = useState<HistoryLink[]>([]);
-    const [historyLoading, setHistoryLoading] = useState(false);
-    const [historyError, setHistoryError] = useState('');
+    const { historyLinks, setHistoryLinks, historyLoading, historyError, fetchHistory } =
+        useHistory();
     const [rightPanelMenu, setRightPanelMenu] = useState<RightPanelMenu>('profile');
 
     const [view, setView] = useState<AppView>('form');
     const [transitioning, setTransitioning] = useState(false);
-    const requestProgress = useRequestProgress(loading, config.requestTimeoutMs);
 
     const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
     const shakeTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
     const transitionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
     const pasteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-    const copiedTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
     const confettiTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
     const urlInputRef = useRef<HTMLInputElement>(null);
-    const historyRequestId = useRef(0);
+    const aliasInputRef = useRef<HTMLInputElement>(null);
+    const bulkTextareaRef = useRef<HTMLTextAreaElement>(null);
     const loadingRef = useRef(false);
     const historyUnlocked = Boolean(userUid && hasConsent());
 
@@ -110,21 +107,35 @@ export default function App() {
             clearTimeout(shakeTimer.current);
             clearTimeout(transitionTimer.current);
             clearTimeout(pasteTimer.current);
-            clearTimeout(copiedTimer.current);
             clearTimeout(confettiTimer.current);
         };
     }, []);
 
     useEffect(() => {
-        const onConsent = () => setUserUid(getUID());
+        const prefetchNetwork = () => {
+            if (!hasConsent()) return;
+            void getNetworkParams(fetch, config.networkTimeoutMs, config.networkLookupUrl).catch(
+                () => {
+                    // Prefetch is best-effort; submit retries on demand.
+                },
+            );
+        };
+        const onConsent = () => {
+            setUserUid(getUID());
+            prefetchNetwork();
+        };
+
+        prefetchNetwork();
         window.addEventListener('ntsm:consent', onConsent);
         return () => window.removeEventListener('ntsm:consent', onConsent);
     }, []);
 
-    const showToast = useCallback((msg: string) => {
+    const showToast = useCallback((msg: string, options?: { sticky?: boolean }) => {
         setToast(msg);
         clearTimeout(toastTimer.current);
-        toastTimer.current = setTimeout(() => setToast(''), 2500);
+        if (!options?.sticky) {
+            toastTimer.current = setTimeout(() => setToast(''), 2500);
+        }
     }, []);
 
     const triggerShake = useCallback((field: string) => {
@@ -144,7 +155,13 @@ export default function App() {
 
     const scheduleConfetti = useCallback(() => {
         clearTimeout(confettiTimer.current);
-        confettiTimer.current = setTimeout(() => fireConfetti(), 300);
+        confettiTimer.current = setTimeout(() => {
+            void import('../lib/confetti.ts')
+                .then((mod) => mod.fireConfetti())
+                .catch(() => {
+                    // Celebration is optional; chunk load failures are silent.
+                });
+        }, 300);
     }, []);
 
     const handlePaste = useCallback(
@@ -153,60 +170,12 @@ export default function App() {
             pasteTimer.current = setTimeout(() => {
                 const value = urlInputRef.current?.value ?? '';
                 if (validateTargetUrl(value).ok) {
-                    document.getElementById('alias')?.focus();
                     showToast('URL detected. Set an alias or hit Shorten.');
                 }
             }, 50);
         },
         [showToast],
     );
-
-    const fetchHistory = useCallback(async () => {
-        const requestId = historyRequestId.current + 1;
-        historyRequestId.current = requestId;
-        const isCurrentRequest = () => historyRequestId.current === requestId;
-        const uid = getUID();
-        if (!uid || !hasConsent()) {
-            if (historyRequestId.current !== requestId) return;
-            setHistoryLinks([]);
-            setHistoryError('Grant cookie consent to view your link history.');
-            setHistoryLoading(false);
-            return;
-        }
-
-        setHistoryLoading(true);
-        setHistoryError('');
-
-        try {
-            const data = await callScript<{ ok: boolean; links?: HistoryLink[]; error?: string }>(
-                config.scriptUrl,
-                'history',
-                { uid },
-                { timeoutMs: config.requestTimeoutMs, retries: 1 },
-            );
-
-            if (historyRequestId.current !== requestId) return;
-            if (data.ok && data.links) {
-                const normalizedLinks = data.links.map((link) => ({
-                    ...link,
-                    shortUrl: normalizeShortUrl(link.shortUrl),
-                }));
-                setHistoryLinks(normalizedLinks);
-                setHistoryError(
-                    normalizedLinks.length === 0 ? 'No links found. Shorten your first URL!' : '',
-                );
-            } else {
-                setHistoryLinks([]);
-                setHistoryError(data.error || 'Failed to load history.');
-            }
-        } catch (historyError) {
-            if (historyRequestId.current !== requestId) return;
-            setHistoryLinks([]);
-            setHistoryError(getApiErrorMessage(historyError));
-        } finally {
-            if (isCurrentRequest()) setHistoryLoading(false);
-        }
-    }, []);
 
     const selectMode = (nextMode: LinkMode) => {
         setMode(nextMode);
@@ -222,221 +191,60 @@ export default function App() {
         }
     };
 
-    const handleSubmit = async (e: FormEvent) => {
-        e.preventDefault();
-        if (loadingRef.current) return;
-
-        setError('');
-        setCopied(false);
-
-        if (honeypot) {
-            setError('Submission rejected.');
-            return;
-        }
-
-        const validation = validateTargetUrl(longUrl);
-        if (!validation.ok || !validation.normalized) {
-            setError(validation.message || 'Enter a valid URL.');
-            triggerShake('url');
-            return;
-        }
-
-        const expiryIso = toUtcIsoFromDatetimeLocal(expiry);
-        if (expiry && !expiryIso) {
-            setError('Choose a valid expiration date and time.');
-            triggerShake('url');
-            return;
-        }
-
-        const shortAlias = alias.trim() || placeholder;
-        setLoadingState(true);
-
-        try {
-            const networkParams = await getNetworkParams(
-                fetch,
-                config.networkTimeoutMs,
-                config.networkLookupUrl,
-            );
-            const data = await callScript<{
-                ok: boolean;
-                shortUrl?: string;
-                error?: string;
-                reused?: boolean;
-                expiry?: string;
-                isProtected?: boolean;
-                metadataStored?: boolean;
-            }>(
-                config.scriptUrl,
-                'write',
-                {
-                    ...getAnalyticsParams(),
-                    ...networkParams,
-                    name: shortAlias,
-                    url: validation.normalized,
-                    expiry: expiryIso,
-                    password,
-                },
-                { timeoutMs: config.requestTimeoutMs },
-            );
-
-            if (data.ok && data.shortUrl) {
-                const normalizedShortUrl = normalizeShortUrl(data.shortUrl);
-                setResultUrl(normalizedShortUrl);
-                setQrDataUrl(generateQRCodeDataURL(normalizedShortUrl, 200));
-                setResultExpiry(data.expiry || expiryIso);
-                setResultProtected(data.isProtected || !!password);
-                if (hasNetworkPayload(networkParams) && data.metadataStored !== true) {
-                    showToast('Short URL created, but metadata storage is not confirmed.');
-                } else {
-                    showToast(
-                        data.reused ? 'URL already exists. Here it is.' : 'Short URL created.',
-                    );
-                }
-                transitionTo('result');
-                if (!data.reused) scheduleConfetti();
-            } else {
-                setError(data.error || 'Failed to create short URL.');
-                triggerShake('url');
-            }
-        } catch (submitError) {
-            setError(getApiErrorMessage(submitError));
-        } finally {
-            setLoadingState(false);
-        }
-    };
-
-    const handleBulkSubmit = async (e: FormEvent) => {
-        e.preventDefault();
-        if (loadingRef.current) return;
-
-        setError('');
-        setBulkResults([]);
-
-        if (honeypot) {
-            setError('Submission rejected.');
-            return;
-        }
-
-        const lines = bulkUrls
-            .split('\n')
-            .map((line) => line.trim())
-            .filter(Boolean);
-        if (lines.length === 0) {
-            setError('Paste at least one URL, one per line.');
-            triggerShake('bulk');
-            return;
-        }
-
-        if (lines.length > config.maxBulkUrls) {
-            setError(`Maximum ${config.maxBulkUrls} URLs per batch.`);
-            triggerShake('bulk');
-            return;
-        }
-
-        const normalizedLines: string[] = [];
-        for (const line of lines) {
-            const validation = validateTargetUrl(line);
-            if (!validation.ok || !validation.normalized) {
-                setError(`${validation.message || 'Invalid URL'}: ${line}`);
-                triggerShake('bulk');
-                return;
-            }
-            normalizedLines.push(validation.normalized);
-        }
-
-        setLoadingState(true);
-
-        try {
-            const networkParams = await getNetworkParams(
-                fetch,
-                config.networkTimeoutMs,
-                config.networkLookupUrl,
-            );
-            const data = await callScript<{ ok: boolean; results?: BulkResult[]; error?: string }>(
-                config.scriptUrl,
-                'bulk',
-                {
-                    ...getAnalyticsParams(),
-                    ...networkParams,
-                    urls: JSON.stringify(normalizedLines),
-                },
-                { timeoutMs: config.requestTimeoutMs },
-            );
-
-            if (data.ok && data.results) {
-                const normalizedResults = data.results.map((result) =>
-                    result.shortUrl
-                        ? { ...result, shortUrl: normalizeShortUrl(result.shortUrl) }
-                        : result,
-                );
-                setBulkResults(normalizedResults);
-                transitionTo('bulk-result');
-                const successCount = normalizedResults.filter((r) => r.ok).length;
-                showToast(`${successCount}/${lines.length} URLs shortened.`);
-                if (successCount > 0) scheduleConfetti();
-            } else {
-                setError(data.error || 'Bulk shortening failed.');
-            }
-        } catch (bulkError) {
-            setError(getApiErrorMessage(bulkError));
-        } finally {
-            setLoadingState(false);
-        }
-    };
-
-    const handleCopy = async (text?: string) => {
-        const toCopy = text || resultUrl;
-        if (!toCopy) return;
-
-        if (await copyText(toCopy)) {
-            if (!text) setCopied(true);
-            showToast('Copied to clipboard!');
-            if (!text) {
-                clearTimeout(copiedTimer.current);
-                copiedTimer.current = setTimeout(() => setCopied(false), 2000);
-            }
-        } else {
-            showToast('Copy failed. Select and copy the URL manually.');
-        }
-    };
-
-    const handleCopyAllBulk = async () => {
-        const urls = bulkResults
-            .filter((r) => r.ok && r.shortUrl)
-            .map((r) => r.shortUrl)
-            .join('\n');
-        if (!urls) return;
-
-        if (await copyText(urls)) {
-            showToast('All URLs copied!');
-        } else {
-            showToast('Copy failed. Select and copy the URLs manually.');
-        }
-    };
-
-    const handleReset = () => {
-        setLongUrl('');
-        setAlias('');
-        setResultUrl('');
-        setQrDataUrl('');
-        setError('');
-        setCopied(false);
-        setShowQR(false);
-        setShowShare(false);
-        setExpiry('');
-        setPassword('');
-        setShowAdvanced(false);
-        setBulkUrls('');
-        setBulkResults([]);
-        setResultExpiry('');
-        setResultProtected(false);
-        setMode('single');
-        transitionTo('form');
-    };
+    const {
+        handleSubmit,
+        handleBulkSubmit,
+        handleCopy,
+        handleCopyAllBulk,
+        handleToggleQR,
+        handleDeleteLink,
+        handleExtendLink,
+        handleReset,
+    } = useShorten({
+        longUrl,
+        alias,
+        placeholder,
+        aliasLength,
+        expiry,
+        password,
+        honeypot,
+        bulkUrls,
+        bulkResults,
+        resultUrl,
+        qrDataUrl,
+        showQR,
+        setError,
+        setCopied,
+        setResultUrl,
+        setQrDataUrl,
+        setResultExpiry,
+        setResultProtected,
+        setPlaceholder,
+        setBulkResults,
+        setShowQR,
+        setShowShare,
+        setLongUrl,
+        setAlias,
+        setExpiry,
+        setPassword,
+        setShowAdvanced,
+        setBulkUrls,
+        setMode,
+        setHistoryLinks,
+        fetchHistory,
+        urlInputRef,
+        aliasInputRef,
+        bulkTextareaRef,
+        loadingRef,
+        setLoadingState,
+        showToast,
+        triggerShake,
+        transitionTo,
+        scheduleConfetti,
+    });
 
     const shareUrl = encodeURIComponent(resultUrl);
     const shareText = encodeURIComponent('Check out this link!');
-    const bulkCount = bulkUrls.split('\n').filter((line) => line.trim()).length;
     const previewAlias = alias || placeholder;
     const activeAdvancedCount = Number(Boolean(expiry)) + Number(Boolean(password));
     const createdCount = historyLinks.length;
@@ -450,17 +258,48 @@ export default function App() {
               : activeModeLabel;
 
     return (
-        <div className="app">
+        <div className={`app app--proto-${prototype}`}>
+            <div className="prototype-bar" role="group" aria-label="Create screen prototype">
+                <span>Prototype:</span>
+                <button
+                    type="button"
+                    className="prototype-bar__option"
+                    aria-pressed={prototype === 'a'}
+                    onClick={() => setPrototype('a')}
+                >
+                    A · Brand refresh
+                </button>
+                <button
+                    type="button"
+                    className="prototype-bar__option"
+                    aria-pressed={prototype === 'b'}
+                    onClick={() => setPrototype('b')}
+                >
+                    B · Single column
+                </button>
+                <button
+                    type="button"
+                    className="prototype-bar__option"
+                    aria-pressed={prototype === 'c'}
+                    onClick={() => setPrototype('c')}
+                >
+                    C · Dark console
+                </button>
+            </div>
+            <p className="expiry-notice">
+                <ClockIcon />
+                Every short URL expires and is removed after 28 days.
+            </p>
             <header className="topbar">
                 <div className="brand-lockup">
                     <div className="brand-mark" aria-hidden="true">
                         <SparkIcon />
                     </div>
                     <div>
-                        <div className="logo">
+                        <h1 className="logo">
                             {config.appName}
                             <span>.url</span>
-                        </div>
+                        </h1>
                         <p className="brand-subtitle">{config.tagline}</p>
                     </div>
                 </div>
@@ -468,6 +307,8 @@ export default function App() {
                 <div className="topbar-actions">
                     <span
                         className="system-pill"
+                        tabIndex={0}
+                        aria-label="Google Sheets backend. Serverless storage runs on Google Sheets"
                         data-tooltip="Serverless storage runs on Google Sheets"
                         data-tooltip-position="bottom"
                     >
@@ -488,7 +329,9 @@ export default function App() {
 
             <main className="workspace" aria-label="URL shortener workspace">
                 <section className="workspace-main">
-                    <section className={`tool-panel${transitioning ? ' tool-panel--fading' : ''}`}>
+                    <section
+                        className={`tool-panel${transitioning ? ' tool-panel--fading' : ''}${view === 'form' ? ' tool-panel--create' : ''}`}
+                    >
                         <div className="panel-header">
                             <div>
                                 <span className="panel-kicker">
@@ -499,6 +342,12 @@ export default function App() {
                             </div>
                             <span
                                 className={`status-chip${loading ? ' status-chip--busy' : ''}`}
+                                tabIndex={0}
+                                aria-label={
+                                    loading
+                                        ? 'Request is running'
+                                        : 'Ready for your next short link'
+                                }
                                 data-tooltip={
                                     loading
                                         ? 'Request is running'
@@ -511,17 +360,12 @@ export default function App() {
 
                         {view === 'form' && (
                             <>
-                                <div
-                                    className="mode-tabs"
-                                    role="tablist"
-                                    aria-label="Shortener modes"
-                                >
+                                <div className="mode-tabs" aria-label="Shortener modes">
                                     <button
                                         className={`mode-tab${mode === 'single' ? ' mode-tab--active' : ''}`}
                                         onClick={() => selectMode('single')}
                                         type="button"
-                                        role="tab"
-                                        aria-selected={mode === 'single'}
+                                        aria-pressed={mode === 'single'}
                                         data-tooltip="Shorten a single URL"
                                     >
                                         <LinkIcon />
@@ -531,8 +375,7 @@ export default function App() {
                                         className={`mode-tab${mode === 'bulk' ? ' mode-tab--active' : ''}`}
                                         onClick={() => selectMode('bulk')}
                                         type="button"
-                                        role="tab"
-                                        aria-selected={mode === 'bulk'}
+                                        aria-pressed={mode === 'bulk'}
                                         data-tooltip="Shorten multiple URLs"
                                     >
                                         <RowsIcon />
@@ -541,301 +384,64 @@ export default function App() {
                                 </div>
 
                                 {mode === 'single' ? (
-                                    <form
-                                        className="command-form"
+                                    <SingleLinkForm
+                                        longUrl={longUrl}
+                                        onLongUrlChange={(value) => {
+                                            setLongUrl(value);
+                                            setError('');
+                                        }}
+                                        alias={alias}
+                                        onAliasChange={(value) => {
+                                            setAlias(value);
+                                            setError('');
+                                        }}
+                                        placeholder={placeholder}
+                                        aliasLength={aliasLength}
+                                        onAliasLengthChange={setAliasLength}
+                                        onGenerateAlias={() => {
+                                            setAlias(generateAlias(aliasLength));
+                                            setError('');
+                                        }}
+                                        showAdvanced={showAdvanced}
+                                        onToggleAdvanced={() => setShowAdvanced((value) => !value)}
+                                        expiry={expiry}
+                                        onExpiryChange={setExpiry}
+                                        password={password}
+                                        onPasswordChange={setPassword}
+                                        honeypot={honeypot}
+                                        onHoneypotChange={setHoneypot}
+                                        error={error}
+                                        shakeField={shakeField}
+                                        loading={loading}
                                         onSubmit={handleSubmit}
-                                        noValidate
-                                    >
-                                        <div className="form-grid">
-                                            <div className="form-group form-group--wide">
-                                                <label htmlFor="long-url">Destination URL</label>
-                                                <input
-                                                    ref={urlInputRef}
-                                                    id="long-url"
-                                                    className={`form-input${shakeField === 'url' ? ' shake' : ''}`}
-                                                    type="url"
-                                                    placeholder="https://example.com/your-long-url"
-                                                    value={longUrl}
-                                                    onChange={(event) => {
-                                                        setLongUrl(event.target.value);
-                                                        setError('');
-                                                    }}
-                                                    onPaste={handlePaste}
-                                                    aria-invalid={!!error}
-                                                    aria-describedby={
-                                                        error ? 'form-error' : undefined
-                                                    }
-                                                    autoFocus
-                                                    autoComplete="url"
-                                                    title="Paste the destination URL to shorten."
-                                                />
-                                            </div>
-
-                                            <div className="form-group form-group--wide">
-                                                <label htmlFor="alias">Custom Alias</label>
-                                                <div className="alias-row">
-                                                    <span className="alias-prefix">
-                                                        {config.baseDisplay}
-                                                    </span>
-                                                    <input
-                                                        id="alias"
-                                                        className="form-input"
-                                                        type="text"
-                                                        placeholder={placeholder}
-                                                        value={alias}
-                                                        onChange={(event) => {
-                                                            setAlias(
-                                                                sanitizeAliasInput(
-                                                                    event.target.value,
-                                                                ),
-                                                            );
-                                                            setError('');
-                                                        }}
-                                                        maxLength={MAX_ALIAS_LENGTH}
-                                                        autoComplete="off"
-                                                        inputMode="text"
-                                                        title="Optional custom alias. Leave empty to use the generated alias."
-                                                    />
-                                                    <button
-                                                        type="button"
-                                                        className="icon-btn icon-btn--dice"
-                                                        onClick={() => {
-                                                            setAlias(generateAlias(aliasLength));
-                                                            setError('');
-                                                        }}
-                                                        aria-label="Generate random alias"
-                                                        data-tooltip="Generate random alias"
-                                                        data-tooltip-position="left"
-                                                    >
-                                                        <DiceIcon />
-                                                    </button>
-                                                </div>
-                                                <div className="alias-controls">
-                                                    <label
-                                                        htmlFor="alias-len"
-                                                        className="alias-len-label"
-                                                    >
-                                                        Length <strong>{aliasLength}</strong>
-                                                    </label>
-                                                    <input
-                                                        id="alias-len"
-                                                        type="range"
-                                                        className="alias-slider"
-                                                        min={4}
-                                                        max={MAX_ALIAS_LENGTH}
-                                                        value={aliasLength}
-                                                        onChange={(event) =>
-                                                            setAliasLength(
-                                                                Number(event.target.value),
-                                                            )
-                                                        }
-                                                        title="Choose the generated alias length."
-                                                    />
-                                                    <span className="char-counter">
-                                                        {alias.length}/{MAX_ALIAS_LENGTH}
-                                                    </span>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <button
-                                            type="button"
-                                            className="advanced-toggle"
-                                            onClick={() => setShowAdvanced((value) => !value)}
-                                            aria-expanded={showAdvanced}
-                                            aria-controls="advanced-panel"
-                                            data-tooltip="Show expiration and password options"
-                                        >
-                                            <ChevronIcon open={showAdvanced} />
-                                            Advanced
-                                            {activeAdvancedCount > 0 && (
-                                                <span className="advanced-badge">
-                                                    {activeAdvancedCount} active
-                                                </span>
-                                            )}
-                                        </button>
-
-                                        {showAdvanced && (
-                                            <div className="advanced-panel" id="advanced-panel">
-                                                <div className="form-grid">
-                                                    <div className="form-group">
-                                                        <label htmlFor="expiry">Expiration</label>
-                                                        <input
-                                                            id="expiry"
-                                                            className="form-input"
-                                                            type="datetime-local"
-                                                            value={expiry}
-                                                            onChange={(event) =>
-                                                                setExpiry(event.target.value)
-                                                            }
-                                                            min={getMinExpiryDatetimeLocal()}
-                                                            title="Optional expiration time. Stored in UTC."
-                                                        />
-                                                        {expiry && (
-                                                            <div className="field-actions">
-                                                                <span className="field-preview">
-                                                                    {formatExpiry(
-                                                                        toUtcIsoFromDatetimeLocal(
-                                                                            expiry,
-                                                                        ),
-                                                                    )}
-                                                                </span>
-                                                                <button
-                                                                    type="button"
-                                                                    className="field-clear"
-                                                                    onClick={() => setExpiry('')}
-                                                                    data-tooltip="Clear expiration"
-                                                                    data-tooltip-position="left"
-                                                                >
-                                                                    Clear
-                                                                </button>
-                                                            </div>
-                                                        )}
-                                                    </div>
-
-                                                    <div className="form-group">
-                                                        <label htmlFor="link-password">
-                                                            Password
-                                                        </label>
-                                                        <input
-                                                            id="link-password"
-                                                            className="form-input"
-                                                            type="password"
-                                                            placeholder="Enter a password"
-                                                            value={password}
-                                                            onChange={(event) =>
-                                                                setPassword(event.target.value)
-                                                            }
-                                                            autoComplete="new-password"
-                                                            maxLength={MAX_PASSWORD_LENGTH}
-                                                            title="Optional password required before redirecting."
-                                                        />
-                                                        {password && (
-                                                            <div className="field-actions">
-                                                                <span className="field-preview">
-                                                                    {password.length} characters
-                                                                </span>
-                                                                <button
-                                                                    type="button"
-                                                                    className="field-clear"
-                                                                    onClick={() => setPassword('')}
-                                                                    data-tooltip="Clear password"
-                                                                    data-tooltip-position="left"
-                                                                >
-                                                                    Clear
-                                                                </button>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        <div className="honeypot" aria-hidden="true" tabIndex={-1}>
-                                            <input
-                                                type="text"
-                                                name="website"
-                                                value={honeypot}
-                                                onChange={(event) =>
-                                                    setHoneypot(event.target.value)
-                                                }
-                                                tabIndex={-1}
-                                                autoComplete="off"
-                                            />
-                                        </div>
-
-                                        {error && (
-                                            <p className="error-msg" id="form-error">
-                                                {error}
-                                            </p>
-                                        )}
-
-                                        {loading && <RequestProgress progress={requestProgress} />}
-
-                                        <button
-                                            className="btn btn-primary"
-                                            type="submit"
-                                            disabled={loading}
-                                            data-tooltip="Create a short URL"
-                                        >
-                                            {loading ? (
-                                                <>
-                                                    <span className="spinner" />
-                                                    Shortening...
-                                                </>
-                                            ) : (
-                                                'Shorten URL'
-                                            )}
-                                        </button>
-                                    </form>
+                                        onPaste={handlePaste}
+                                        onUrlBlur={() => {
+                                            if (!longUrl.trim()) return;
+                                            const validation = validateTargetUrl(longUrl);
+                                            if (!validation.ok) {
+                                                setError(
+                                                    validation.message || 'Enter a valid URL.',
+                                                );
+                                            }
+                                        }}
+                                        urlInputRef={urlInputRef}
+                                        aliasInputRef={aliasInputRef}
+                                    />
                                 ) : (
-                                    <form
-                                        className="command-form"
+                                    <BulkLinkForm
+                                        bulkUrls={bulkUrls}
+                                        onBulkUrlsChange={(value) => {
+                                            setBulkUrls(value);
+                                            setError('');
+                                        }}
+                                        honeypot={honeypot}
+                                        onHoneypotChange={setHoneypot}
+                                        error={error}
+                                        shakeField={shakeField}
+                                        loading={loading}
                                         onSubmit={handleBulkSubmit}
-                                        noValidate
-                                    >
-                                        <div className="form-group">
-                                            <label htmlFor="bulk-urls">
-                                                Paste URLs ({config.maxBulkUrls} max)
-                                            </label>
-                                            <textarea
-                                                id="bulk-urls"
-                                                className={`form-input form-textarea${shakeField === 'bulk' ? ' shake' : ''}`}
-                                                placeholder={
-                                                    'https://example.com/page-one\nhttps://example.com/page-two\nhttps://example.com/page-three'
-                                                }
-                                                value={bulkUrls}
-                                                onChange={(event) => {
-                                                    setBulkUrls(event.target.value);
-                                                    setError('');
-                                                }}
-                                                aria-invalid={!!error}
-                                                aria-describedby={error ? 'bulk-error' : undefined}
-                                                rows={7}
-                                                title={`Paste one URL per line, up to ${config.maxBulkUrls}.`}
-                                            />
-                                            <span className="char-counter">
-                                                {bulkCount}/{config.maxBulkUrls} URLs
-                                            </span>
-                                        </div>
-
-                                        <div className="honeypot" aria-hidden="true" tabIndex={-1}>
-                                            <input
-                                                type="text"
-                                                name="website"
-                                                value={honeypot}
-                                                onChange={(event) =>
-                                                    setHoneypot(event.target.value)
-                                                }
-                                                tabIndex={-1}
-                                                autoComplete="off"
-                                            />
-                                        </div>
-
-                                        {error && (
-                                            <p className="error-msg" id="bulk-error">
-                                                {error}
-                                            </p>
-                                        )}
-
-                                        {loading && <RequestProgress progress={requestProgress} />}
-
-                                        <button
-                                            className="btn btn-primary"
-                                            type="submit"
-                                            disabled={loading}
-                                            data-tooltip="Create short URLs for every valid line"
-                                        >
-                                            {loading ? (
-                                                <>
-                                                    <span className="spinner" />
-                                                    Shortening...
-                                                </>
-                                            ) : (
-                                                'Shorten All URLs'
-                                            )}
-                                        </button>
-                                    </form>
+                                        bulkTextareaRef={bulkTextareaRef}
+                                    />
                                 )}
                             </>
                         )}
@@ -852,7 +458,7 @@ export default function App() {
                                 shareUrl={shareUrl}
                                 shareText={shareText}
                                 onCopy={() => handleCopy()}
-                                onToggleQR={() => setShowQR((value) => !value)}
+                                onToggleQR={handleToggleQR}
                                 onToggleShare={() => setShowShare((value) => !value)}
                                 onReset={handleReset}
                             />
@@ -888,6 +494,12 @@ export default function App() {
                         historyLinks={historyLinks}
                         fetchHistory={fetchHistory}
                         handleCopy={handleCopy}
+                        onDeleteLink={handleDeleteLink}
+                        onExtendLink={handleExtendLink}
+                        onShortenFirstLink={() => {
+                            setRightPanelMenu('profile');
+                            urlInputRef.current?.focus();
+                        }}
                     />
                 </aside>
             </main>
@@ -927,7 +539,20 @@ export default function App() {
             </footer>
 
             <div className={`toast${toast ? ' visible' : ''}`} role="status" aria-live="polite">
-                {toast}
+                <span>{toast}</span>
+                {toast && (
+                    <button
+                        className="toast-close"
+                        type="button"
+                        aria-label="Dismiss notification"
+                        onClick={() => {
+                            clearTimeout(toastTimer.current);
+                            setToast('');
+                        }}
+                    >
+                        ×
+                    </button>
+                )}
             </div>
 
             <Suspense fallback={null}>

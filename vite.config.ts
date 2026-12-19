@@ -22,6 +22,34 @@ export function isLocalShortLinkRoute(requestUrl: string | undefined): boolean {
     return !staticFilePattern.test(pathname);
 }
 
+const BUILD_CSP = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    'font-src https://fonts.gstatic.com',
+    'connect-src https://script.google.com https://script.googleusercontent.com https://ipapi.co',
+    "img-src 'self' data:",
+    "manifest-src 'self'",
+    "worker-src 'self'",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+].join('; ');
+
+function buildContentSecurityPolicyPlugin(): Plugin {
+    return {
+        name: 'surl-build-csp',
+        apply: 'build',
+        transformIndexHtml(html) {
+            return html.replace(
+                '<meta charset="UTF-8" />',
+                `<meta charset="UTF-8" />\n        <meta http-equiv="Content-Security-Policy" content="${BUILD_CSP}" />`,
+            );
+        },
+    };
+}
+
 function localShortLinkFallbackPlugin(): Plugin {
     return {
         name: 'surl-local-short-link-fallback',
@@ -43,7 +71,7 @@ function localShortLinkFallbackPlugin(): Plugin {
 }
 
 export default defineConfig({
-    plugins: [react(), localShortLinkFallbackPlugin()],
+    plugins: [react(), localShortLinkFallbackPlugin(), buildContentSecurityPolicyPlugin()],
     base: basePath,
     server: {
         host: '127.0.0.1',

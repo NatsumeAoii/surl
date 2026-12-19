@@ -52,3 +52,8 @@ pnpm-debug.log*
 *.orig
 .DS_Store
 Thumbs.db
+# Transient local scratch/work dirs (keep out of repo)
+dev/
+temp/
+tmp/
+scratch/

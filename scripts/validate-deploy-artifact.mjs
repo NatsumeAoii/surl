@@ -25,7 +25,12 @@ const requiredFiles = [
     'report.html',
     '.nojekyll',
     'static-config.js',
+    'static-api.js',
+    'boot-fallback.js',
     'manifest.json',
+    'og-image.png',
+    'icon-192.png',
+    'icon-512.png',
     'favicon.svg',
     'sw.js',
     'robots.txt',
@@ -56,7 +61,19 @@ if (!new RegExp(`href="${basePath}assets/[^"]+\\.css"`).test(indexHtml)) {
     fail(`dist/index.html does not reference a built CSS asset under ${basePath}assets/`);
 }
 
-const manifest = JSON.parse(readDistFile('manifest.json'));
+let manifest;
+try {
+    manifest = JSON.parse(readDistFile('manifest.json'));
+} catch (error) {
+    fail(
+        `dist/manifest.json is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+    );
+}
+
+if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+    fail('dist/manifest.json must contain a JSON object.');
+}
+
 for (const key of ['id', 'start_url', 'scope']) {
     if (manifest[key] !== basePath) {
         fail(

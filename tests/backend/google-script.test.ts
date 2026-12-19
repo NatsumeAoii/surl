@@ -9,10 +9,10 @@ interface CombinedScriptContext {
     MAX_REQUEST_BODY_LENGTH: number;
     RATE_LIMIT_GLOBAL_MAX: number;
     RATE_LIMIT_MAX: number;
-    buildReusableUrlMap_(
+    buildReusableRowMap_(
         data: unknown[][],
         requestedUrls?: Record<string, boolean>,
-    ): Record<string, string>;
+    ): Record<string, { alias: string; row: unknown[]; rowNumber: number }>;
     findReusableRowForUrl_(
         data: unknown[][],
         targetUrl: string,
@@ -50,6 +50,11 @@ interface CombinedScriptContext {
     handleRead_(event: { parameter: Record<string, string> }): unknown;
     handleWrite_(event: { parameter: Record<string, string> }): unknown;
     handleReport_(event: { parameter: Record<string, string> }): unknown;
+    handleHistory_(event: { parameter: Record<string, string> }): unknown;
+    handleDelete_(event: { parameter: Record<string, string> }): unknown;
+    handleExtend_(event: { parameter: Record<string, string> }): unknown;
+    createPasswordHash_(password: string): string;
+    BLOCKED_DOMAINS: string[];
     respond_(payload: unknown): unknown;
     getSheet_(name: string): unknown;
     getSpreadsheet_(): unknown;
@@ -70,14 +75,26 @@ function loadScript<TContext extends object>(
 }
 
 function createAppsScriptGlobals(): Record<string, unknown> {
-    const cache = new Map<string, string>();
+    const cache = new Map<string, { value: string; expiresAtMs: number }>();
+    const state = { lockShouldFail: false, nowMs: 1_000_000 };
 
     return {
         CacheService: {
             getScriptCache: () => ({
-                get: (key: string) => cache.get(key) ?? null,
-                put: (key: string, value: string) => {
-                    cache.set(key, value);
+                get: (key: string) => {
+                    const entry = cache.get(key);
+                    if (!entry) return null;
+                    if (entry.expiresAtMs <= state.nowMs) {
+                        cache.delete(key);
+                        return null;
+                    }
+                    return entry.value;
+                },
+                put: (key: string, value: string, ttlSeconds?: number) => {
+                    cache.set(key, {
+                        value,
+                        expiresAtMs: state.nowMs + (ttlSeconds ?? 60) * 1000,
+                    });
                 },
             }),
         },
@@ -92,9 +109,15 @@ function createAppsScriptGlobals(): Record<string, unknown> {
         },
         LockService: {
             getScriptLock: () => ({
-                tryLock: () => true,
+                tryLock: () => !state.lockShouldFail,
                 releaseLock: () => undefined,
             }),
+        },
+        __setLockShouldFail: (value: boolean) => {
+            state.lockShouldFail = value;
+        },
+        __advanceClock: (ms: number) => {
+            state.nowMs += ms;
         },
     };
 }
@@ -128,6 +151,12 @@ describe('Google Apps Script URL validation', () => {
         expect(script.validateUrl_('https://example.com:70000/path')).toMatchObject({
             code: 'URL_INVALID',
         });
+
+        script.BLOCKED_DOMAINS = ['evil.example'];
+        expect(script.validateUrl_('https://sub.evil.example/phish')).toMatchObject({
+            code: 'URL_BLOCKED_DOMAIN',
+        });
+        expect(script.validateUrl_('https://example.com/path')).toBeNull();
     });
 
     it('neutralizes spreadsheet formula injection in untrusted stored text fields', () => {
@@ -157,7 +186,7 @@ describe('Google Apps Script URL validation', () => {
         });
 
         expect(analytics).toMatchObject({
-            uid: "'=uid",
+            uid: '',
             device: "'+device",
             browser: "'-browser",
             os: "'@os",
@@ -251,7 +280,7 @@ describe('Google Apps Script URL validation', () => {
         const script = loadScript<CombinedScriptContext>('apps-script/combined.gs');
         const rows = [
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'open',
                 'https://example.com/open',
                 '',
@@ -267,7 +296,7 @@ describe('Google Apps Script URL validation', () => {
                 '',
             ],
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'locked',
                 'https://example.com/locked',
                 '',
@@ -344,7 +373,7 @@ describe('Google Apps Script URL validation', () => {
                 'timezone',
             ],
             ...Array.from({ length: 250 }, (_, index) => [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 index === 249 ? 'target' : `alias${index}`,
                 `https://example.com/${index}`,
                 '',
@@ -408,7 +437,7 @@ describe('Google Apps Script URL validation', () => {
         const passwordHash = createHash('sha256').update('correct-password').digest('hex');
         const rows = [
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'locked',
                 'https://example.com/locked',
                 '',
@@ -482,8 +511,42 @@ describe('Google Apps Script URL validation', () => {
         const insertedSheets: string[] = [];
 
         script.respond_ = (payload: unknown) => payload;
+        const databaseRows = [
+            script.DATABASE_HEADERS,
+            [
+                '2999-01-01T00:00:00.000Z',
+                'abc123',
+                'https://example.com/login',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+            ],
+        ];
+        const databaseSheet = {
+            getLastRow: () => databaseRows.length,
+            getRange: (row: number, column: number, rowCount: number, columnCount: number) => ({
+                getValues: () =>
+                    databaseRows
+                        .slice(row - 1, row - 1 + rowCount)
+                        .map((sourceRow) => sourceRow.slice(column - 1, column - 1 + columnCount)),
+            }),
+        };
         script.getSpreadsheet_ = () => ({
-            getSheetByName: () => null,
+            getSheetByName: (name: string) => (name === 'database' ? databaseSheet : null),
             insertSheet: (name: string) => {
                 insertedSheets.push(name);
                 return {
@@ -506,6 +569,18 @@ describe('Google Apps Script URL validation', () => {
                 },
             }),
         ).toMatchObject({ ok: true });
+
+        expect(
+            script.handleReport_({
+                parameter: {
+                    name: 'missing1',
+                    reason: 'Malicious or phishing',
+                    description: 'no such alias',
+                    destination: 'https://example.com/login',
+                },
+            }),
+        ).toMatchObject({ ok: false, code: 'NOT_FOUND' });
+        expect(appendedRows).toHaveLength(2);
 
         expect(insertedSheets).toEqual(['reports']);
         expect(appendedRows[0]).toEqual([
@@ -686,7 +761,7 @@ describe('Google Apps Script URL validation', () => {
                 'timezone',
             ],
             [
-                '2026-05-18T10:00:00.000Z',
+                '2999-05-18T10:00:00.000Z',
                 'existing',
                 'https://example.com/path',
                 '',
@@ -729,6 +804,7 @@ describe('Google Apps Script URL validation', () => {
             script.handleWrite_({
                 parameter: {
                     name: 'newalias',
+                    allowReuse: '1',
                     url: 'https://example.com/path',
                     ip: '203.0.113.4',
                     country: 'Indonesia',
@@ -770,15 +846,58 @@ describe('Google Apps Script URL validation', () => {
         const appendedRows: unknown[][] = [];
 
         script.respond_ = (payload: unknown) => payload;
+        const databaseRows = [
+            script.DATABASE_HEADERS,
+            [
+                '2999-01-01T00:00:00.000Z',
+                'abc123',
+                'https://example.com/spam',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+            ],
+        ];
         script.getSpreadsheet_ = () => ({
-            getSheetByName: () => ({
-                getLastRow: () => 1,
-                getRange: () => ({
-                    getValues: () => [['Timestamp', 'Alias', 'Reason', 'Reporter']],
-                    setValues: (rows: unknown[][]) => headerWrites.push(rows),
-                }),
-                appendRow: (row: unknown[]) => appendedRows.push(row),
-            }),
+            getSheetByName: (name: string) =>
+                name === 'database'
+                    ? {
+                          getLastRow: () => databaseRows.length,
+                          getRange: (
+                              row: number,
+                              column: number,
+                              rowCount: number,
+                              columnCount: number,
+                          ) => ({
+                              getValues: () =>
+                                  databaseRows
+                                      .slice(row - 1, row - 1 + rowCount)
+                                      .map((sourceRow) =>
+                                          sourceRow.slice(column - 1, column - 1 + columnCount),
+                                      ),
+                          }),
+                      }
+                    : {
+                          getLastRow: () => 1,
+                          getRange: () => ({
+                              getValues: () => [['Timestamp', 'Alias', 'Reason']],
+                              setValues: (rows: unknown[][]) => headerWrites.push(rows),
+                          }),
+                          appendRow: (row: unknown[]) => appendedRows.push(row),
+                      },
         });
 
         expect(
@@ -858,7 +977,7 @@ describe('Google Apps Script URL validation', () => {
         const script = loadScript<CombinedScriptContext>('apps-script/combined.gs');
         const data = [
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'alpha',
                 'https://example.com/a',
                 '',
@@ -872,7 +991,7 @@ describe('Google Apps Script URL validation', () => {
                 '',
             ],
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'unrequested',
                 'https://example.com/unrequested',
                 '',
@@ -886,7 +1005,7 @@ describe('Google Apps Script URL validation', () => {
                 '',
             ],
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'beta',
                 'https://example.com/b',
                 '',
@@ -900,7 +1019,7 @@ describe('Google Apps Script URL validation', () => {
                 '',
             ],
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'gamma',
                 'https://example.com/c',
                 '',
@@ -914,7 +1033,7 @@ describe('Google Apps Script URL validation', () => {
                 'hash',
             ],
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 '',
                 'https://example.com/no-alias',
                 '',
@@ -928,7 +1047,7 @@ describe('Google Apps Script URL validation', () => {
                 '',
             ],
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'bad',
                 'javascript:alert(1)',
                 '',
@@ -944,14 +1063,23 @@ describe('Google Apps Script URL validation', () => {
         ];
 
         expect(
-            script.buildReusableUrlMap_(data, {
+            script.buildReusableRowMap_(data, {
                 'https://example.com/a': true,
                 'https://example.com/b': true,
                 'https://example.com/unrequested': false,
             }),
-        ).toEqual({
-            'https://example.com/a': 'alpha',
+        ).toMatchObject({
+            'https://example.com/a': { alias: 'alpha' },
         });
+        expect(
+            Object.keys(
+                script.buildReusableRowMap_(data, {
+                    'https://example.com/a': true,
+                    'https://example.com/b': true,
+                    'https://example.com/unrequested': false,
+                }),
+            ),
+        ).toEqual(['https://example.com/a']);
     });
 
     it('reuses bulk duplicate rows without rescanning existing data per URL', () => {
@@ -977,7 +1105,7 @@ describe('Google Apps Script URL validation', () => {
                 'password hash',
             ],
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'first',
                 'https://example.com/first',
                 '',
@@ -991,7 +1119,7 @@ describe('Google Apps Script URL validation', () => {
                 '',
             ],
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'second',
                 'https://example.com/second',
                 '',
@@ -1056,7 +1184,7 @@ describe('Google Apps Script URL validation', () => {
         const script = loadScript<CombinedScriptContext>('apps-script/combined.gs');
         const rows = [
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'open',
                 'https://example.com/open',
                 '',
@@ -1070,7 +1198,7 @@ describe('Google Apps Script URL validation', () => {
                 '',
             ],
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'locked',
                 'https://example.com/locked',
                 '',
@@ -1084,7 +1212,7 @@ describe('Google Apps Script URL validation', () => {
                 'hash',
             ],
             [
-                '2026-01-01T00:00:00.000Z',
+                '2999-01-01T00:00:00.000Z',
                 'expired',
                 'https://example.com/expired',
                 '',
@@ -1117,6 +1245,7 @@ describe('Google Apps Script URL validation', () => {
             previewUrl: 'https://example.com/open',
             hasPassword: false,
             isExpired: false,
+            expiry: '2999-01-29T00:00:00.000Z',
         });
         expect(script.handlePreview_({ parameter: { name: 'locked' } })).toMatchObject({
             ok: true,
@@ -1140,5 +1269,383 @@ describe('Google Apps Script URL validation', () => {
         expect(postScript).not.toMatch(/\bfunction\s+do(?:Get|Post)\s*\(/);
         expect(getScript).toContain('Deploy apps-script/combined.gs instead.');
         expect(postScript).toContain('Deploy apps-script/combined.gs instead.');
+    });
+
+    it('hashes new passwords with the iterated v2 format and still verifies v1 and bare hashes', () => {
+        const script = loadScript<CombinedScriptContext>(
+            'apps-script/combined.gs',
+            createAppsScriptGlobals(),
+        );
+
+        const hash = script.createPasswordHash_('correct horse battery');
+        expect(hash).toMatch(/^v2:[0-9a-f]+:10000:[0-9a-f]{64}$/);
+        expect(script.verifyPassword_('correct horse battery', hash)).toBe(true);
+        expect(script.verifyPassword_('wrong password', hash)).toBe(false);
+
+        const v1Digest = createHash('sha256').update('somesalt:secret').digest('hex');
+        expect(script.verifyPassword_('secret', `v1:somesalt:${v1Digest}`)).toBe(true);
+        expect(
+            script.verifyPassword_('secret', createHash('sha256').update('secret').digest('hex')),
+        ).toBe(true);
+        expect(script.verifyPassword_('secret', `v2:somesalt:999999999:${v1Digest}`)).toBe(false);
+    });
+
+    it('keys IP hashes with the IP_HASH_SALT script property when configured', () => {
+        const script = loadScript<CombinedScriptContext>('apps-script/combined.gs', {
+            ...createAppsScriptGlobals(),
+            PropertiesService: {
+                getScriptProperties: () => ({
+                    getProperty: (key: string) => (key === 'IP_HASH_SALT' ? 'test-salt' : null),
+                }),
+            },
+        });
+
+        expect(script.collectNetworkContext_({ parameter: { ip: '203.0.113.4' } })).toMatchObject({
+            ipHash: createHash('sha256').update('test-salt:203.0.113.4').digest('hex'),
+        });
+    });
+
+    it('expires rate-limit windows and fails closed while the script lock is contended', () => {
+        const globals = createAppsScriptGlobals();
+        const script = loadScript<CombinedScriptContext>('apps-script/combined.gs', globals);
+        script.RATE_LIMIT_MAX = 2;
+        script.RATE_LIMIT_GLOBAL_MAX = 100;
+
+        expect(script.checkActionRateLimit_('write', 'uid:one')).toMatchObject({ allowed: true });
+        expect(script.checkActionRateLimit_('write', 'uid:one')).toMatchObject({ allowed: true });
+        expect(script.checkActionRateLimit_('write', 'uid:one')).toMatchObject({ allowed: false });
+
+        (globals['__advanceClock'] as (ms: number) => void)(61_000);
+        expect(script.checkActionRateLimit_('write', 'uid:one')).toMatchObject({ allowed: true });
+
+        script.respond_ = (payload: unknown) => payload;
+        (globals['__setLockShouldFail'] as (value: boolean) => void)(true);
+        expect(
+            script.handleWrite_({
+                parameter: { name: 'lockfail', url: 'https://example.com/x' },
+            }),
+        ).toMatchObject({ ok: false, code: 'RATE_LIMITED' });
+        (globals['__setLockShouldFail'] as (value: boolean) => void)(false);
+    });
+
+    it('honors an explicit custom alias instead of silently reusing an existing URL row', () => {
+        const script = loadScript<CombinedScriptContext>(
+            'apps-script/combined.gs',
+            createAppsScriptGlobals(),
+        );
+        const dataRows = [
+            script.DATABASE_HEADERS,
+            [
+                '2999-01-01T00:00:00.000Z',
+                'existing',
+                'https://example.com/path',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+            ],
+        ];
+        const writes: Array<{ row: number; column: number; rows: unknown[][] }> = [];
+
+        script.respond_ = (payload: unknown) => payload;
+        script.getSheet_ = () => ({
+            getLastRow: () => dataRows.length,
+            getRange: (row: number, column: number, rowCount = 1, columnCount = 1) => ({
+                getValues: () =>
+                    dataRows
+                        .slice(row - 1, row - 1 + rowCount)
+                        .map((sourceRow) => sourceRow.slice(column - 1, column - 1 + columnCount)),
+                setValues: (rows: unknown[][]) => {
+                    if (row !== 1) writes.push({ row, column, rows });
+                },
+            }),
+        });
+
+        expect(
+            script.handleWrite_({
+                parameter: { name: 'newalias', url: 'https://example.com/path' },
+            }),
+        ).toMatchObject({ ok: true, shortUrl: 'https://natsumeaoii.github.io/surl/newalias' });
+        expect(writes).toHaveLength(1);
+        expect(writes[0].row).toBe(3);
+        expect(writes[0].rows[0][1]).toBe('newalias');
+    });
+
+    it('uses TextFinder lookups for alias checks and reuse when the sheet supports it', () => {
+        const script = loadScript<CombinedScriptContext>(
+            'apps-script/combined.gs',
+            createAppsScriptGlobals(),
+        );
+        const dataRows = [
+            script.DATABASE_HEADERS,
+            [
+                '2999-01-01T00:00:00.000Z',
+                'taken',
+                'https://example.com/old',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+            ],
+        ];
+
+        script.respond_ = (payload: unknown) => payload;
+        script.getSheet_ = () => ({
+            getLastRow: () => dataRows.length,
+            getRange: (row: number, column: number, rowCount = 1, columnCount = 1) => ({
+                getValues: () =>
+                    dataRows
+                        .slice(row - 1, row - 1 + rowCount)
+                        .map((sourceRow) => sourceRow.slice(column - 1, column - 1 + columnCount)),
+                setValues: () => undefined,
+            }),
+            createTextFinder: (query: string) => {
+                const finder: Record<string, unknown> = {
+                    setMatchCase: () => finder,
+                    setMatchEntireCell: () => finder,
+                    setUseRegex: () => finder,
+                    findAll: () =>
+                        dataRows.flatMap((sourceRow, rowIndex) =>
+                            sourceRow.flatMap((cell, columnIndex) =>
+                                String(cell) === query
+                                    ? [
+                                          {
+                                              getRow: () => rowIndex + 1,
+                                              getColumn: () => columnIndex + 1,
+                                          },
+                                      ]
+                                    : [],
+                            ),
+                        ),
+                };
+                return finder;
+            },
+        });
+
+        expect(
+            script.handleWrite_({
+                parameter: { name: 'taken', url: 'https://example.com/new' },
+            }),
+        ).toMatchObject({ ok: false, code: 'ALIAS_TAKEN' });
+        expect(
+            script.handleWrite_({ parameter: { url: 'https://example.com/old' } }),
+        ).toMatchObject({
+            ok: true,
+            reused: true,
+            shortUrl: 'https://natsumeaoii.github.io/surl/taken',
+        });
+    });
+
+    it('deletes only links owned by the requesting uid', () => {
+        const script = loadScript<CombinedScriptContext>(
+            'apps-script/combined.gs',
+            createAppsScriptGlobals(),
+        );
+        const uid = 'a'.repeat(32);
+        const otherUid = 'b'.repeat(32);
+        const makeRow = (alias: string, rowUid: string) => {
+            const row: unknown[] = Array(20).fill('');
+            row[0] = '2999-01-01T00:00:00.000Z';
+            row[1] = alias;
+            row[2] = `https://example.com/${alias}`;
+            row[3] = rowUid;
+            return row;
+        };
+        const dataRows = [
+            script.DATABASE_HEADERS,
+            makeRow('mine', uid),
+            makeRow('theirs', otherUid),
+        ];
+        const deletedRows: number[] = [];
+
+        script.respond_ = (payload: unknown) => payload;
+        script.getSheet_ = () => ({
+            getLastRow: () => dataRows.length,
+            getRange: (row: number, column: number, rowCount: number, columnCount: number) => ({
+                getValues: () =>
+                    dataRows
+                        .slice(row - 1, row - 1 + rowCount)
+                        .map((sourceRow) => sourceRow.slice(column - 1, column - 1 + columnCount)),
+            }),
+            deleteRow: (rowNumber: number) => {
+                deletedRows.push(rowNumber);
+            },
+        });
+
+        expect(script.handleDelete_({ parameter: { name: 'mine', uid } })).toMatchObject({
+            ok: true,
+            deleted: true,
+        });
+        expect(deletedRows).toEqual([2]);
+        expect(script.handleDelete_({ parameter: { name: 'theirs', uid } })).toMatchObject({
+            ok: false,
+            code: 'FORBIDDEN',
+        });
+        expect(script.handleDelete_({ parameter: { name: 'mine', uid: 'nope' } })).toMatchObject({
+            ok: false,
+            code: 'INVALID_UID',
+        });
+        expect(deletedRows).toEqual([2]);
+    });
+
+    it('returns access counts and last-accessed timestamps in history', () => {
+        const script = loadScript<CombinedScriptContext>(
+            'apps-script/combined.gs',
+            createAppsScriptGlobals(),
+        );
+        const uid = 'c'.repeat(32);
+        const makeRow = (alias: string, count: number, lastAccessed: string) => {
+            const row: unknown[] = Array(20).fill('');
+            row[0] = '2999-01-01T00:00:00.000Z';
+            row[1] = alias;
+            row[2] = `https://example.com/${alias}`;
+            row[3] = uid;
+            row[12] = count;
+            row[13] = lastAccessed;
+            return row;
+        };
+        const dataRows = [
+            script.DATABASE_HEADERS,
+            makeRow('first', 3, '2026-02-01T00:00:00.000Z'),
+            makeRow('second', 7, '2026-03-01T00:00:00.000Z'),
+        ];
+
+        script.respond_ = (payload: unknown) => payload;
+        script.getSheet_ = () => ({
+            getLastRow: () => dataRows.length,
+            getRange: (row: number, column: number, rowCount: number, columnCount: number) => ({
+                getValues: () =>
+                    dataRows
+                        .slice(row - 1, row - 1 + rowCount)
+                        .map((sourceRow) => sourceRow.slice(column - 1, column - 1 + columnCount)),
+            }),
+        });
+
+        expect(script.handleHistory_({ parameter: { uid } })).toMatchObject({
+            ok: true,
+            links: [
+                {
+                    alias: 'second',
+                    accessCount: 7,
+                    lastAccessed: '2026-03-01T00:00:00.000Z',
+                    expiry: '2999-01-29T00:00:00.000Z',
+                },
+                {
+                    alias: 'first',
+                    accessCount: 3,
+                    lastAccessed: '2026-02-01T00:00:00.000Z',
+                    expiry: '2999-01-29T00:00:00.000Z',
+                },
+            ],
+        });
+    });
+
+    it('rejects a creation expiry beyond 28 days', () => {
+        const script = loadScript<CombinedScriptContext>(
+            'apps-script/combined.gs',
+            createAppsScriptGlobals(),
+        );
+        script.respond_ = (payload: unknown) => payload;
+
+        expect(
+            script.handleWrite_({
+                parameter: {
+                    name: 'farfuture',
+                    url: 'https://example.com/x',
+                    expiry: new Date(Date.now() + 29 * 24 * 60 * 60 * 1000).toISOString(),
+                },
+            }),
+        ).toMatchObject({ ok: false, code: 'EXPIRY_TOO_FAR' });
+    });
+
+    it('extends by 28 days capped at 50 days from creation, with owner and 7-day guards', () => {
+        const script = loadScript<CombinedScriptContext>(
+            'apps-script/combined.gs',
+            createAppsScriptGlobals(),
+        );
+        const dayMs = 24 * 60 * 60 * 1000;
+        const now = Date.now();
+        const uid = 'd'.repeat(32);
+        const otherUid = 'e'.repeat(32);
+        const makeRow = (alias: string, rowUid: string, createdMs: number) => {
+            const row: unknown[] = Array(20).fill('');
+            row[0] = new Date(createdMs).toISOString();
+            row[1] = alias;
+            row[2] = `https://example.com/${alias}`;
+            row[3] = rowUid;
+            return row;
+        };
+        const createdMs = now - 20 * dayMs;
+        const dataRows = [
+            script.DATABASE_HEADERS,
+            makeRow('extendable', uid, createdMs),
+            makeRow('theirs', otherUid, createdMs),
+            makeRow('toolate', uid, now - 25 * dayMs),
+            makeRow('oldone', uid, now - 40 * dayMs),
+        ];
+
+        script.respond_ = (payload: unknown) => payload;
+        script.getSheet_ = () => ({
+            getLastRow: () => dataRows.length,
+            getRange: (row: number, column: number, rowCount: number, columnCount: number) => ({
+                getValues: () =>
+                    dataRows
+                        .slice(row - 1, row - 1 + rowCount)
+                        .map((sourceRow) => sourceRow.slice(column - 1, column - 1 + columnCount)),
+                setValues: (values: unknown[][]) => {
+                    const target = dataRows[row - 1];
+                    if (target) target[column - 1] = values[0][0];
+                },
+            }),
+        });
+
+        const expectedCap = new Date(createdMs + 50 * dayMs).toISOString();
+        expect(script.handleExtend_({ parameter: { name: 'extendable', uid } })).toMatchObject({
+            ok: true,
+            alias: 'extendable',
+            expiry: expectedCap,
+        });
+        expect(script.handleExtend_({ parameter: { name: 'extendable', uid } })).toMatchObject({
+            ok: false,
+            code: 'EXTENSION_MAXED',
+        });
+        expect(script.handleExtend_({ parameter: { name: 'theirs', uid } })).toMatchObject({
+            ok: false,
+            code: 'FORBIDDEN',
+        });
+        expect(script.handleExtend_({ parameter: { name: 'toolate', uid } })).toMatchObject({
+            ok: false,
+            code: 'EXTENSION_TOO_LATE',
+        });
+        expect(script.handleExtend_({ parameter: { name: 'oldone', uid } })).toMatchObject({
+            ok: false,
+            code: 'LINK_EXPIRED',
+        });
     });
 });

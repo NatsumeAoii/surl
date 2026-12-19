@@ -29,6 +29,10 @@ The previous layout used a large heading area and delayed the profile/sidebar st
 - Full test, lint, format, and build verification should run before promoting this experiment.
 - Browser viewport review is still needed for final visual approval.
 
-## Decision
+## Decision (2026-12-16)
 
-Keep for review. The layout keeps the primary action in the first content column, removes dead vertical space and short explainer copy, and makes History feel like supporting Profile data instead of a separate page-lengthening section.
+Accepted and shipped: the layout is the current main layout in `src/app/App.tsx` /
+`src/app/components/RightPanel.tsx`. The primary action stays in the first content column,
+dead vertical space and short explainer copy were removed, and History is supporting Profile
+data instead of a separate page-lengthening section. The viewport rows in
+`manual-test-matrix.md` remain Pending until an interactive browser pass is performed.

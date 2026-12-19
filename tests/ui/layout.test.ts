@@ -3,14 +3,16 @@ import { readProjectFile } from '../support/projectFiles';
 
 describe('workspace layout structure', () => {
     it('shows staged request progress while shortening is pending', () => {
-        const app = readProjectFile('src/app/App.tsx');
+        const singleForm = readProjectFile('src/app/components/SingleLinkForm.tsx');
+        const bulkForm = readProjectFile('src/app/components/BulkLinkForm.tsx');
         const requestProgress = readProjectFile('src/app/components/RequestProgress.tsx');
         const css = readProjectFile('src/styles/index.css');
 
         expect(requestProgress).toContain('function RequestProgress');
         expect(requestProgress).toContain('role="progressbar"');
         expect(requestProgress).toContain('aria-valuenow={progress.percent}');
-        expect(app).toContain('<RequestProgress progress={requestProgress} />');
+        expect(singleForm).toContain('<RequestProgress active={loading}');
+        expect(bulkForm).toContain('<RequestProgress active={loading}');
         expect(css).toContain('.request-progress');
         expect(css).toContain('.request-progress__bar-fill');
         expect(css).toContain('@media (prefers-reduced-motion: reduce)');
@@ -20,11 +22,15 @@ describe('workspace layout structure', () => {
         const app = readProjectFile('src/app/App.tsx');
         const resultViews = readProjectFile('src/app/components/ResultViews.tsx');
         const rightPanel = readProjectFile('src/app/components/RightPanel.tsx');
+        const singleForm = readProjectFile('src/app/components/SingleLinkForm.tsx');
+        const bulkForm = readProjectFile('src/app/components/BulkLinkForm.tsx');
         const css = readProjectFile('src/styles/index.css');
         const consent = readProjectFile('src/components/CookieConsent.tsx');
         const fallback = readProjectFile('public/404.html');
         const tooltipCount =
             (app.match(/data-tooltip=/g)?.length ?? 0) +
+            (singleForm.match(/data-tooltip=/g)?.length ?? 0) +
+            (bulkForm.match(/data-tooltip=/g)?.length ?? 0) +
             (resultViews.match(/data-tooltip=/g)?.length ?? 0) +
             (rightPanel.match(/data-tooltip=/g)?.length ?? 0) +
             (consent.match(/data-tooltip=/g)?.length ?? 0);
@@ -47,9 +53,11 @@ describe('workspace layout structure', () => {
         );
         expect(app).toContain('data-tooltip="Shorten a single URL"');
         expect(app).toContain('data-tooltip="Shorten multiple URLs"');
-        expect(app).toMatch(/data-tooltip="Generate random alias"\s+data-tooltip-position="left"/);
-        expect(app).toContain('data-tooltip="Show expiration and password options"');
-        expect(app).toContain('data-tooltip="Create a short URL"');
+        expect(singleForm).toMatch(
+            /data-tooltip="Generate random alias"\s+data-tooltip-position="left"/,
+        );
+        expect(singleForm).toContain('data-tooltip="Show expiration and password options"');
+        expect(singleForm).toContain('data-tooltip="Create a short URL"');
         expect(resultViews).toContain('data-tooltip="Copy all successful short URLs"');
         expect(rightPanel).toContain('data-tooltip="View current link profile"');
         expect(rightPanel).toMatch(
@@ -143,6 +151,9 @@ describe('workspace layout structure', () => {
     it('keeps history out of primary mode tabs and exposes Profile and My Links as one right-panel menu', () => {
         const app = readProjectFile('src/app/App.tsx');
         const rightPanel = readProjectFile('src/app/components/RightPanel.tsx');
+        const singleForm = readProjectFile('src/app/components/SingleLinkForm.tsx');
+        const historyHook = readProjectFile('src/app/hooks/useHistory.ts');
+        const shortenHook = readProjectFile('src/app/hooks/useShorten.ts');
         const css = readProjectFile('src/styles/index.css');
 
         expect(app).not.toContain("selectMode('history')");
@@ -159,12 +170,14 @@ describe('workspace layout structure', () => {
         expect(rightPanel).toContain('function RightPanel');
         expect(rightPanel).toContain('className="profile-panel profile-panel--menu"');
         expect(app).toContain('const [rightPanelMenu, setRightPanelMenu] = useState');
-        expect(app).toContain('MAX_PASSWORD_LENGTH');
-        expect(app).toContain('maxLength={MAX_PASSWORD_LENGTH}');
+        expect(singleForm).toContain('MAX_PASSWORD_LENGTH');
+        expect(singleForm).toContain('maxLength={MAX_PASSWORD_LENGTH}');
         expect(rightPanel).toContain("rightPanelMenu === 'profile'");
         expect(rightPanel).toContain("rightPanelMenu === 'links'");
         expect(rightPanel).toContain('className="profile-menu"');
-        expect(rightPanel).toContain('role="tablist"');
+        expect(rightPanel).not.toContain('role="tablist"');
+        expect(rightPanel).toContain("aria-pressed={rightPanelMenu === 'profile'}");
+        expect(rightPanel).toContain("aria-pressed={rightPanelMenu === 'links'}");
         expect(rightPanel).toContain('aria-label="Right panel menu"');
         expect(rightPanel).toContain(
             "className={`profile-menu__item${rightPanelMenu === 'profile' ? ' profile-menu__item--active' : ''}`}",
@@ -178,18 +191,18 @@ describe('workspace layout structure', () => {
         expect(rightPanel).toContain('className="profile-menu__body"');
         expect(app).toContain('const historyUnlocked = Boolean(userUid && hasConsent());');
         expect(app).toContain('if (!historyUnlocked) return;');
-        expect(app).toContain('const historyRequestId = useRef(0);');
+        expect(historyHook).toContain('const historyRequestId = useRef(0);');
         expect(app).toContain('const loadingRef = useRef(false);');
         expect(app).toContain('const transitionTimer = useRef');
         expect(app).toContain('const confettiTimer = useRef');
         expect(app).toContain('clearTimeout(transitionTimer.current);');
         expect(app).toContain('clearTimeout(confettiTimer.current);');
-        expect(app).toContain('if (loadingRef.current) return;');
-        expect(app).toContain('setLoadingState(true);');
-        expect(app).toContain('setLoadingState(false);');
-        expect(app).toContain('const requestId = historyRequestId.current + 1;');
-        expect(app).toContain('historyRequestId.current = requestId;');
-        expect(app).toContain('if (historyRequestId.current !== requestId) return;');
+        expect(shortenHook).toContain('if (deps.loadingRef.current) return;');
+        expect(shortenHook).toContain('deps.setLoadingState(true);');
+        expect(shortenHook).toContain('deps.setLoadingState(false);');
+        expect(historyHook).toContain('const requestId = historyRequestId.current + 1;');
+        expect(historyHook).toContain('historyRequestId.current = requestId;');
+        expect(historyHook).toContain('if (historyRequestId.current !== requestId) return;');
         expect(app).toContain("if (rightPanelMenu !== 'links' && !historyLoading) {");
         expect(rightPanel).toContain('aria-disabled={!historyUnlocked}');
         expect(rightPanel).not.toMatch(/\sdisabled=\{!historyUnlocked\}/);

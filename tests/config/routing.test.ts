@@ -67,8 +67,9 @@ describe('GitHub Pages routing configuration', () => {
         const serviceWorker = readProjectFile('public/sw.js');
 
         expect(fallback).toContain(`var BASE_PATH = '${BASE_PATH}';`);
-        expect(fallback).toContain("method: 'GET'");
-        expect(fallback).not.toContain("method: 'POST'");
+        expect(fallback).toContain('SURLStaticApi.api(');
+        expect(readProjectFile('public/static-api.js')).toContain("method: 'GET'");
+        expect(readProjectFile('public/static-api.js')).not.toContain("method: 'POST'");
         expect(fallback).not.toContain(OLD_BASE_PATH);
         expect(manifest).toMatchObject({
             id: BASE_PATH,
@@ -93,7 +94,11 @@ describe('GitHub Pages routing configuration', () => {
         const entry = readProjectFile('src/main.tsx');
 
         expect(index).toContain('id="boot-fallback"');
-        expect(index).toContain('window.__surlSourceLoadFailed');
+        expect(index).toContain('src="/surl/boot-fallback.js"');
+        expect(readProjectFile('public/boot-fallback.js')).toContain(
+            'window.__surlSourceLoadFailed',
+        );
+        expect(readProjectFile('vite.config.ts')).toContain('Content-Security-Policy');
         expect(index).toContain('src="/src/main.tsx?sw-clear=1"');
         expect(entry).toContain('import.meta.env.PROD');
         expect(entry).toContain('clearDevelopmentServiceWorker');
@@ -159,5 +164,28 @@ describe('GitHub Pages routing configuration', () => {
         expect(scripts).toContain(PRODUCTION_URL);
         expect(scripts).not.toContain(OLD_PRODUCTION_URL);
         expect(scripts).not.toContain(WRONG_PRODUCTION_URL);
+    });
+
+    it('keeps every hardcoded /surl/ base-path literal aligned across production files', () => {
+        const filesWithBasePath = [
+            'index.html',
+            'vite.config.ts',
+            'public/404.html',
+            'public/report.html',
+            'public/sw.js',
+            'public/manifest.json',
+            'public/robots.txt',
+            'public/sitemap.xml',
+            'apps-script/combined.gs',
+            'src/lib/fingerprint/consent.ts',
+            'src/lib/url/shortLinks.ts',
+        ];
+
+        for (const path of filesWithBasePath) {
+            const content = readProjectFile(path);
+            expect(content.match(/\/surl\//g)?.length ?? 0, path).toBeGreaterThan(0);
+            expect(content, path).not.toContain(WRONG_BASE_PATH);
+            expect(content, path).not.toContain(OLD_BASE_PATH);
+        }
     });
 });

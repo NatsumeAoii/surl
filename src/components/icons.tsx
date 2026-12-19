@@ -5,6 +5,8 @@
 
 export const SunIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="20"
         height="20"
         viewBox="0 0 24 24"
@@ -28,6 +30,8 @@ export const SunIcon = () => (
 
 export const MoonIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="20"
         height="20"
         viewBox="0 0 24 24"
@@ -43,6 +47,8 @@ export const MoonIcon = () => (
 
 export const CopyIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -59,6 +65,8 @@ export const CopyIcon = () => (
 
 export const CheckIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -74,6 +82,8 @@ export const CheckIcon = () => (
 
 export const QRIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -94,6 +104,8 @@ export const QRIcon = () => (
 
 export const ShareIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="14"
         height="14"
         viewBox="0 0 24 24"
@@ -113,6 +125,8 @@ export const ShareIcon = () => (
 
 export const ChevronIcon = ({ open }: { open: boolean }) => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -122,7 +136,7 @@ export const ChevronIcon = ({ open }: { open: boolean }) => (
         strokeLinecap="round"
         strokeLinejoin="round"
         style={{
-            transition: 'transform 0.2s',
+            transition: 'transform 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
             transform: open ? 'rotate(180deg)' : 'rotate(0deg)',
         }}
     >
@@ -132,6 +146,8 @@ export const ChevronIcon = ({ open }: { open: boolean }) => (
 
 export const DiceIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -152,6 +168,8 @@ export const DiceIcon = () => (
 
 export const ShieldIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="18"
         height="18"
         viewBox="0 0 24 24"
@@ -167,6 +185,8 @@ export const ShieldIcon = () => (
 
 export const LinkIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -183,6 +203,8 @@ export const LinkIcon = () => (
 
 export const ClockIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -199,6 +221,8 @@ export const ClockIcon = () => (
 
 export const LockIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -215,6 +239,8 @@ export const LockIcon = () => (
 
 export const RowsIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -231,6 +257,8 @@ export const RowsIcon = () => (
 
 export const HistoryIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -248,6 +276,8 @@ export const HistoryIcon = () => (
 
 export const SparkIcon = () => (
     <svg
+        aria-hidden="true"
+        focusable="false"
         width="16"
         height="16"
         viewBox="0 0 24 24"
@@ -258,5 +288,26 @@ export const SparkIcon = () => (
         strokeLinejoin="round"
     >
         <path d="M13 2 3 14h8l-1 8 10-12h-8l1-8z" />
+    </svg>
+);
+
+export const TrashIcon = () => (
+    <svg
+        aria-hidden="true"
+        focusable="false"
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+    >
+        <path d="M3 6h18" />
+        <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+        <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+        <line x1="10" y1="11" x2="10" y2="17" />
+        <line x1="14" y1="11" x2="14" y2="17" />
     </svg>
 );

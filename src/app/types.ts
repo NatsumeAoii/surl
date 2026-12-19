@@ -14,6 +14,8 @@ export interface HistoryLink {
     expiry: string | null;
     isExpired: boolean;
     isProtected: boolean;
+    accessCount?: number;
+    lastAccessed?: string | null;
 }
 
 export type Theme = 'light' | 'dark';

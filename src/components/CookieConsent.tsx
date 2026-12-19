@@ -41,7 +41,7 @@ export default function CookieConsent() {
     return (
         <div
             className={`cookie-banner${fading ? ' cookie-banner--fading' : ''}`}
-            role="dialog"
+            role="region"
             aria-label="Cookie consent"
         >
             <div className="cookie-banner__icon">

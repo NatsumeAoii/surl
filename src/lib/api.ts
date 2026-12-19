@@ -13,6 +13,11 @@ export type {
     ScriptParams,
 } from './api/types.ts';
 
+function normalizeRetryAttempts(retries: number | undefined): number {
+    if (typeof retries !== 'number' || !Number.isFinite(retries)) return 1;
+    return Math.max(1, Math.floor(retries) + 1);
+}
+
 export async function callScript<T>(
     scriptUrl: string,
     action: ScriptAction,
@@ -23,7 +28,7 @@ export async function callScript<T>(
         throw new ApiError('CONFIG_ERROR', 'The shortener service is not configured.');
     }
 
-    const maxAttempts = Math.max(1, (options.retries ?? 0) + 1);
+    const maxAttempts = normalizeRetryAttempts(options.retries);
     let lastError: ApiError | null = null;
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {

@@ -20,16 +20,16 @@ export {
 } from './fingerprint/network.ts';
 
 export function appendAnalytics(endpoint: string): string {
-    const info: DeviceInfo = getDeviceInfo();
-    let params =
-        endpoint +
-        `&device=${encodeURIComponent(info.device)}` +
-        `&browser=${encodeURIComponent(info.browser)}` +
-        `&os=${encodeURIComponent(info.os)}` +
-        `&lang=${encodeURIComponent(info.lang)}` +
-        `&scr=${encodeURIComponent(info.scr)}`;
+    let params = endpoint;
 
     if (hasConsent()) {
+        const info: DeviceInfo = getDeviceInfo();
+        params +=
+            `&device=${encodeURIComponent(info.device)}` +
+            `&browser=${encodeURIComponent(info.browser)}` +
+            `&os=${encodeURIComponent(info.os)}` +
+            `&lang=${encodeURIComponent(info.lang)}` +
+            `&scr=${encodeURIComponent(info.scr)}`;
         const uid = getUID();
         if (uid) params += `&uid=${encodeURIComponent(uid)}`;
         if (document.referrer) {

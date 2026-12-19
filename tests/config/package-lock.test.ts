@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -5,7 +9,24 @@ import {
     findRootManifestMismatches,
     formatMissingPackageSnapshots,
 } from '../../scripts/check-package-lock.mjs';
-import { readProjectFile } from '../support/projectFiles';
+import { projectFilePath, readProjectFile } from '../support/projectFiles';
+
+function runLockfileCli(args: string[], files: Record<string, unknown>) {
+    const cwd = mkdtempSync(join(tmpdir(), 'surl-lock-'));
+    try {
+        for (const [name, content] of Object.entries(files)) {
+            writeFileSync(join(cwd, name), JSON.stringify(content));
+        }
+        const result = spawnSync(
+            process.execPath,
+            [projectFilePath('scripts/check-package-lock.mjs'), ...args],
+            { cwd, encoding: 'utf8' },
+        );
+        return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+    } finally {
+        rmSync(cwd, { recursive: true, force: true });
+    }
+}
 
 describe('package-lock consistency guard', () => {
     it('reports root dependency ranges that differ between package.json and package-lock.json', () => {
@@ -103,5 +124,40 @@ describe('package-lock consistency guard', () => {
             'verify:lockfile': 'node scripts/check-package-lock.mjs',
         });
         expect(prePushHook).toContain('npm run verify:lockfile');
+    });
+
+    it('exits 0 for --help and for a consistent lockfile', () => {
+        expect(runLockfileCli(['--help'], {}).status).toBe(0);
+
+        const result = runLockfileCli([], {
+            'package.json': { name: 'fixture', version: '1.0.0', dependencies: {} },
+            'package-lock.json': { lockfileVersion: 3, packages: { '': {} } },
+        });
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('Package lock consistency check passed.');
+    });
+
+    it('exits 2 for unknown arguments and unreadable files, 1 for a stale lockfile', () => {
+        const usage = runLockfileCli(['--bogus'], {});
+        expect(usage.status).toBe(2);
+        expect(usage.stderr).toContain('LOCKFILE_CHECK_USAGE');
+
+        const missing = runLockfileCli([], {});
+        expect(missing.status).toBe(2);
+        expect(missing.stderr).toContain('LOCKFILE_CHECK_READ_FAILED');
+
+        const stale = runLockfileCli([], {
+            'package.json': {
+                name: 'fixture',
+                version: '1.0.0',
+                dependencies: { react: '^19.0.0' },
+            },
+            'package-lock.json': {
+                lockfileVersion: 3,
+                packages: { '': { dependencies: { react: '^18.0.0' } } },
+            },
+        });
+        expect(stale.status).toBe(1);
+        expect(stale.stderr).toContain('LOCKFILE_ROOT_MISMATCH');
     });
 });

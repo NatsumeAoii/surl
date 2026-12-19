@@ -28,6 +28,11 @@ var ALIAS_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
 var MAX_BULK_URLS = 10;
 var MAX_FIELD_LENGTH = 64;
 var MAX_PASSWORD_LENGTH = 128;
+var PASSWORD_HASH_ROUNDS_V2 = 10000;
+var LINK_DEFAULT_EXPIRY_MS = 28 * 24 * 60 * 60 * 1000;
+var LINK_EXTENSION_MS = 28 * 24 * 60 * 60 * 1000;
+var LINK_EXTENSION_MIN_REMAINING_MS = 7 * 24 * 60 * 60 * 1000;
+var LINK_MAX_LIFETIME_MS = 50 * 24 * 60 * 60 * 1000;
 var MAX_REPORT_REASON = 500;
 var MAX_REQUEST_BODY_LENGTH = 32 * 1024;
 var MAX_BULK_JSON_LENGTH = MAX_BULK_URLS * (MAX_URL_LENGTH + 16);
@@ -166,6 +171,10 @@ function doGet(e) {
                 return handlePreview_(event);
             case 'history':
                 return handleHistory_(event);
+            case 'delete':
+                return handleDelete_(event);
+            case 'extend':
+                return handleExtend_(event);
             case 'read':
             default:
                 return handleRead_(event);
@@ -196,7 +205,8 @@ function handleRead_(e) {
     if (link) {
         var storedUrl = String(link.row[DB_COL.LONG_LINK] || '').trim();
         var expiry = String(link.row[DB_COL.EXP] || '').trim();
-        if (isExpired_(expiry)) {
+        var created = String(link.row[DB_COL.TIMESTAMP] || '').trim();
+        if (isExpired_(expiry, created)) {
             return respond_(failure_('LINK_EXPIRED', 'This link has expired.', { url: BASE_URL }));
         }
 
@@ -246,14 +256,16 @@ function handlePreview_(e) {
     if (link) {
         var storedUrl = String(link.row[DB_COL.LONG_LINK] || '').trim();
         var expiry = String(link.row[DB_COL.EXP] || '').trim();
+        var created = String(link.row[DB_COL.TIMESTAMP] || '').trim();
         var hasPassword = !!String(link.row[DB_COL.PASSWORD_HASH] || '').trim();
-        var isExpired = isExpired_(expiry);
+        var isExpired = isExpired_(expiry, created);
+        var effectiveExpiry = getEffectiveExpiry_(expiry, created);
 
         return respond_({
             ok: true,
             domain: extractDomain_(storedUrl) || alias,
             hasPassword: hasPassword,
-            expiry: expiry || null,
+            expiry: effectiveExpiry ? effectiveExpiry.toISOString() : expiry || null,
             isExpired: isExpired,
             previewUrl: hasPassword || isExpired ? null : storedUrl,
         });
@@ -292,11 +304,19 @@ function handleWrite_(e) {
         if (expiryDate <= new Date()) {
             return respond_(failure_('EXPIRY_IN_PAST', 'Expiry date must be in the future.'));
         }
+        if (expiryDate.getTime() > Date.now() + LINK_DEFAULT_EXPIRY_MS) {
+            return respond_(
+                failure_(
+                    'EXPIRY_TOO_FAR',
+                    'Expiry must be within 28 days. Extend it later from My Links.',
+                ),
+            );
+        }
     }
 
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(LOCK_WAIT_MS)) {
-        return respond_(failure_('SERVICE_BUSY', 'The shortener is busy. Try again shortly.'));
+        return respond_(failure_('RATE_LIMITED', 'The shortener is busy. Try again shortly.'));
     }
 
     try {
@@ -318,18 +338,25 @@ function handleWrite_(e) {
         if (!passwordParam && !expiryParam) {
             var reusable = findReusableRowForUrl_(data, targetUrl);
             if (reusable) {
-                var metadataStored = updateNetworkMetadata_(
-                    sheet,
-                    reusable.rowNumber,
-                    reusable.row,
-                    network,
-                );
-                return respond_({
-                    ok: true,
-                    shortUrl: BASE_URL + reusable.alias,
-                    reused: true,
-                    metadataStored: metadataStored,
-                });
+                var requestedAlias = rawAlias ? sanitizeAlias_(rawAlias) : '';
+                var reuseAllowed =
+                    !rawAlias ||
+                    getParam_(e, 'allowReuse') === '1' ||
+                    requestedAlias === reusable.alias;
+                if (reuseAllowed) {
+                    var metadataStored = updateNetworkMetadata_(
+                        sheet,
+                        reusable.rowNumber,
+                        reusable.row,
+                        network,
+                    );
+                    return respond_({
+                        ok: true,
+                        shortUrl: BASE_URL + reusable.alias,
+                        reused: true,
+                        metadataStored: metadataStored,
+                    });
+                }
             }
         }
 
@@ -364,9 +391,12 @@ function handleWrite_(e) {
 
         var analytics = collectAnalytics_(e);
         var passwordHash = passwordParam ? createPasswordHash_(passwordParam) : '';
+        var createdTimestamp = new Date().toISOString();
+        var effectiveExpiry =
+            expiryParam || new Date(Date.now() + LINK_DEFAULT_EXPIRY_MS).toISOString();
 
         appendDatabaseRow_(sheet, [
-            new Date().toISOString(),
+            createdTimestamp,
             alias,
             targetUrl,
             analytics.uid,
@@ -376,7 +406,7 @@ function handleWrite_(e) {
             analytics.lang,
             analytics.ref,
             analytics.scr,
-            expiryParam || '',
+            effectiveExpiry,
             passwordHash,
             0,
             '',
@@ -390,7 +420,7 @@ function handleWrite_(e) {
 
         var result = { ok: true, shortUrl: BASE_URL + alias };
         result.metadataStored = hasNetworkMetadata_(network);
-        if (expiryParam) result.expiry = expiryParam;
+        result.expiry = effectiveExpiry;
         if (passwordParam) result.isProtected = true;
 
         return respond_(result);
@@ -431,7 +461,7 @@ function handleBulk_(e) {
 
     var lock = LockService.getScriptLock();
     if (!lock.tryLock(LOCK_WAIT_MS)) {
-        return respond_(failure_('SERVICE_BUSY', 'The shortener is busy. Try again shortly.'));
+        return respond_(failure_('RATE_LIMITED', 'The shortener is busy. Try again shortly.'));
     }
 
     try {
@@ -501,6 +531,7 @@ function handleBulk_(e) {
 
             existingAliases[alias] = true;
             var timestamp = new Date().toISOString();
+            var defaultExpiry = new Date(Date.now() + LINK_DEFAULT_EXPIRY_MS).toISOString();
             var row = [
                 timestamp,
                 alias,
@@ -512,7 +543,7 @@ function handleBulk_(e) {
                 analytics.lang,
                 analytics.ref,
                 analytics.scr,
-                '',
+                defaultExpiry,
                 '',
                 0,
                 '',
@@ -569,6 +600,10 @@ function handleReport_(e) {
     var ss = getSpreadsheet_();
     if (!ss) return respond_(failure_('DATABASE_UNAVAILABLE', 'Database unavailable.'));
 
+    var databaseSheet = ss.getSheetByName(SHEET_NAME);
+    var existingLink = databaseSheet ? findLinkRowByAlias_(databaseSheet, alias) : null;
+    if (!existingLink) return respond_(failure_('NOT_FOUND', 'Link not found.'));
+
     var reportsSheet = ss.getSheetByName(REPORTS_SHEET);
     if (!reportsSheet) {
         reportsSheet = ss.insertSheet(REPORTS_SHEET);
@@ -612,7 +647,7 @@ function handleHistory_(e) {
         return respond_({ ok: true, links: [] });
     }
 
-    var data = sheet.getRange(1, 1, sheet.getLastRow(), 12).getValues();
+    var data = sheet.getRange(1, 1, sheet.getLastRow(), DATABASE_HEADERS.length).getValues();
     var links = [];
 
     for (var i = 0; i < data.length; i++) {
@@ -624,20 +659,122 @@ function handleHistory_(e) {
         var created = String(data[i][DB_COL.TIMESTAMP] || '').trim();
         var expiry = String(data[i][DB_COL.EXP] || '').trim();
         var hasPassword = !!String(data[i][DB_COL.PASSWORD_HASH] || '').trim();
+        var effectiveExpiry = getEffectiveExpiry_(expiry, created);
 
         links.push({
             alias: alias,
             url: longUrl,
             shortUrl: BASE_URL + alias,
             created: created,
-            expiry: expiry || null,
-            isExpired: isExpired_(expiry),
+            expiry: effectiveExpiry ? effectiveExpiry.toISOString() : expiry || null,
+            isExpired: isExpired_(expiry, created),
             isProtected: hasPassword,
+            accessCount: parsePositiveInteger_(data[i][DB_COL.ACCESS_COUNT]),
+            lastAccessed: String(data[i][DB_COL.LAST_ACCESSED] || '').trim() || null,
         });
     }
 
     links.reverse();
     return respond_({ ok: true, links: links });
+}
+
+function handleDelete_(e) {
+    var uid = sanitizeUid_(getParam_(e, 'uid'));
+    if (!uid) {
+        return respond_(failure_('INVALID_UID', 'Invalid or missing UID.'));
+    }
+
+    var alias = sanitizeAlias_(getParam_(e, 'name'));
+    if (!alias) return respond_(failure_('INVALID_ALIAS', 'Invalid alias.'));
+
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(LOCK_WAIT_MS)) {
+        return respond_(failure_('RATE_LIMITED', 'The shortener is busy. Try again shortly.'));
+    }
+
+    try {
+        var sheet = getSheet_(SHEET_NAME);
+        if (!sheet) return respond_(failure_('DATABASE_UNAVAILABLE', 'Database unavailable.'));
+
+        var link = findLinkRowByAlias_(sheet, alias);
+        if (!link) return respond_(failure_('NOT_FOUND', 'Link not found.'));
+
+        var rowUid = String(link.row[DB_COL.UID] || '').trim();
+        if (rowUid !== uid) {
+            return respond_(failure_('FORBIDDEN', 'You can only delete your own links.'));
+        }
+
+        sheet.deleteRow(link.rowNumber);
+        return respond_({ ok: true, deleted: true, alias: alias });
+    } finally {
+        lock.releaseLock();
+    }
+}
+
+function handleExtend_(e) {
+    var uid = sanitizeUid_(getParam_(e, 'uid'));
+    if (!uid) {
+        return respond_(failure_('INVALID_UID', 'Invalid or missing UID.'));
+    }
+
+    var alias = sanitizeAlias_(getParam_(e, 'name'));
+    if (!alias) return respond_(failure_('INVALID_ALIAS', 'Invalid alias.'));
+
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(LOCK_WAIT_MS)) {
+        return respond_(failure_('RATE_LIMITED', 'The shortener is busy. Try again shortly.'));
+    }
+
+    try {
+        var sheet = getSheet_(SHEET_NAME);
+        if (!sheet) return respond_(failure_('DATABASE_UNAVAILABLE', 'Database unavailable.'));
+
+        var link = findLinkRowByAlias_(sheet, alias);
+        if (!link) return respond_(failure_('NOT_FOUND', 'Link not found.'));
+
+        var rowUid = String(link.row[DB_COL.UID] || '').trim();
+        if (rowUid !== uid) {
+            return respond_(failure_('FORBIDDEN', 'You can only extend your own links.'));
+        }
+
+        var createdValue = String(link.row[DB_COL.TIMESTAMP] || '').trim();
+        var createdDate = createdValue ? new Date(createdValue) : null;
+        if (!createdDate || isNaN(createdDate.getTime())) {
+            return respond_(
+                failure_('INVALID_EXPIRY', 'This link has no creation timestamp to extend.'),
+            );
+        }
+
+        var storedExpiry = String(link.row[DB_COL.EXP] || '').trim();
+        var effectiveExpiry = getEffectiveExpiry_(storedExpiry, createdValue);
+        var now = Date.now();
+        if (!effectiveExpiry || now >= effectiveExpiry.getTime()) {
+            return respond_(failure_('LINK_EXPIRED', 'This link has expired.'));
+        }
+        if (effectiveExpiry.getTime() - now < LINK_EXTENSION_MIN_REMAINING_MS) {
+            return respond_(
+                failure_(
+                    'EXTENSION_TOO_LATE',
+                    'Links can only be extended when at least 7 days remain.',
+                ),
+            );
+        }
+
+        var maxExpiry = new Date(createdDate.getTime() + LINK_MAX_LIFETIME_MS);
+        var newExpiry = new Date(
+            Math.min(effectiveExpiry.getTime() + LINK_EXTENSION_MS, maxExpiry.getTime()),
+        );
+        if (newExpiry.getTime() <= effectiveExpiry.getTime()) {
+            return respond_(
+                failure_('EXTENSION_MAXED', 'This link is already at the 50-day maximum.'),
+            );
+        }
+
+        sheet.getRange(link.rowNumber, DB_COL.EXP + 1).setValues([[newExpiry.toISOString()]]);
+        return respond_({ ok: true, alias: alias, expiry: newExpiry.toISOString() });
+    } finally {
+        lock.releaseLock();
+    }
 }
 
 function normalizeEvent_(e) {
@@ -972,7 +1109,7 @@ function isReusableRow_(row) {
 
 function collectAnalytics_(e) {
     return {
-        uid: sanitizeSheetCell_(sanitizeField_(getParam_(e, 'uid'), MAX_FIELD_LENGTH)),
+        uid: sanitizeUid_(getParam_(e, 'uid')),
         device: sanitizeSheetCell_(sanitizeField_(getParam_(e, 'device'), MAX_FIELD_LENGTH)),
         browser: sanitizeSheetCell_(sanitizeField_(getParam_(e, 'browser'), MAX_FIELD_LENGTH)),
         os: sanitizeSheetCell_(sanitizeField_(getParam_(e, 'os'), MAX_FIELD_LENGTH)),
@@ -980,6 +1117,11 @@ function collectAnalytics_(e) {
         ref: sanitizeSheetCell_(sanitizeField_(getParam_(e, 'ref'), MAX_FIELD_LENGTH)),
         scr: sanitizeSheetCell_(sanitizeField_(getParam_(e, 'scr'), MAX_FIELD_LENGTH)),
     };
+}
+
+function sanitizeUid_(raw) {
+    var uid = sanitizeField_(raw, MAX_FIELD_LENGTH).toLowerCase();
+    return /^[a-f0-9]{32}$/.test(uid) ? uid : '';
 }
 
 function collectNetworkContext_(e) {
@@ -991,7 +1133,7 @@ function collectNetworkContext_(e) {
         sanitizeNetworkField_(getParam_(e, 'region') || fallback.region) || city || country;
     return {
         ip: ip,
-        ipHash: ip ? sha256Hex_(ip) : '',
+        ipHash: hashIp_(ip),
         country: country,
         region: region,
         city: city,
@@ -1232,19 +1374,44 @@ function getRequesterKey_(e) {
     return [device, browser, os, lang, scr].join('|') || 'global';
 }
 
-function isExpired_(expiry) {
-    if (!expiry) return false;
-    var expiryDate = new Date(expiry);
-    return !isNaN(expiryDate.getTime()) && new Date() > expiryDate;
+function getEffectiveExpiry_(expiry, created) {
+    var stored = expiry ? new Date(String(expiry)) : null;
+    if (stored && !isNaN(stored.getTime())) return stored;
+
+    var createdDate = created ? new Date(String(created)) : null;
+    if (createdDate && !isNaN(createdDate.getTime())) {
+        return new Date(createdDate.getTime() + LINK_DEFAULT_EXPIRY_MS);
+    }
+    return null;
+}
+
+function isExpired_(expiry, created) {
+    var effective = getEffectiveExpiry_(expiry, created);
+    return !!effective && new Date().getTime() > effective.getTime();
 }
 
 function createPasswordHash_(password) {
     var salt = Utilities.getUuid().replace(/-/g, '');
-    return 'v1:' + salt + ':' + sha256Hex_(salt + ':' + password);
+    var rounds = PASSWORD_HASH_ROUNDS_V2;
+    return 'v2:' + salt + ':' + rounds + ':' + hashPasswordV2_(salt, password, rounds);
+}
+
+function hashPasswordV2_(salt, password, rounds) {
+    var digest = String(salt) + ':' + String(password);
+    var totalRounds = Math.max(1, Math.floor(Number(rounds) || 0));
+    for (var i = 0; i < totalRounds; i++) {
+        digest = sha256Hex_(digest);
+    }
+    return digest;
 }
 
 function verifyPassword_(password, storedHash) {
     var parts = String(storedHash || '').split(':');
+    if (parts.length === 4 && parts[0] === 'v2') {
+        var rounds = parseInt(parts[2], 10);
+        if (isNaN(rounds) || rounds < 1 || rounds > PASSWORD_HASH_ROUNDS_V2) return false;
+        return constantTimeEquals_(hashPasswordV2_(parts[1], password, rounds), parts[3]);
+    }
     if (parts.length === 3 && parts[0] === 'v1') {
         return constantTimeEquals_(sha256Hex_(parts[1] + ':' + password), parts[2]);
     }
@@ -1274,4 +1441,23 @@ function sha256Hex_(value) {
             return ('0' + (byte < 0 ? byte + 256 : byte).toString(16)).slice(-2);
         })
         .join('');
+}
+
+function getIpHashSalt_() {
+    try {
+        if (typeof PropertiesService === 'undefined' || !PropertiesService.getScriptProperties) {
+            return '';
+        }
+        return String(
+            PropertiesService.getScriptProperties().getProperty('IP_HASH_SALT') || '',
+        ).trim();
+    } catch (_) {
+        return '';
+    }
+}
+
+function hashIp_(ip) {
+    if (!ip) return '';
+    var salt = getIpHashSalt_();
+    return sha256Hex_(salt ? salt + ':' + ip : ip);
 }

@@ -237,10 +237,13 @@
                 border: 1px solid var(--border);
                 border-radius: var(--radius);
                 cursor: pointer;
+                transition:
+                    background-color 0.15s cubic-bezier(0.16, 1, 0.3, 1),
+                    border-color 0.15s cubic-bezier(0.16, 1, 0.3, 1);
             }
 
             .button-primary {
-                color: #ffffff;
+                color: #101318;
                 background: var(--primary);
                 border-color: var(--primary);
             }
@@ -346,6 +349,7 @@
         </main>
 
         <script src="./static-config.js"></script>
+        <script src="./static-api.js"></script>
         <script>
             (function () {
                 'use strict';
@@ -394,30 +398,25 @@
                 }
 
                 function isSafeHttpUrl(value) {
-                    try {
-                        var url = new URL(value);
-                        return (
-                            (url.protocol === 'http:' || url.protocol === 'https:') &&
-                            !url.username &&
-                            !url.password
-                        );
-                    } catch (_) {
-                        return false;
-                    }
+                    return window.SURLStaticApi ? window.SURLStaticApi.isSafeHttpUrl(value) : false;
                 }
 
                 function cleanNetworkField(value, maxLength) {
-                    return String(value || '')
-                        .replace(/[\x00-\x1f\x7f]/g, '')
-                        .trim()
-                        .replace(/^[=+\-@]+/, '')
-                        .trim()
-                        .slice(0, maxLength || 64);
+                    return window.SURLStaticApi
+                        ? window.SURLStaticApi.cleanNetworkField(value, maxLength)
+                        : '';
                 }
 
                 function cleanIp(value) {
-                    var ip = cleanNetworkField(value, 45);
-                    return /^[a-fA-F0-9:.]+$/.test(ip) ? ip : '';
+                    return window.SURLStaticApi ? window.SURLStaticApi.cleanIp(value) : '';
+                }
+
+                function hasAnalyticsConsent() {
+                    try {
+                        return window.localStorage.getItem('ntsm-consent') === 'granted';
+                    } catch (_) {
+                        return false;
+                    }
                 }
 
                 function getNetworkContext() {
@@ -470,34 +469,10 @@
                 }
 
                 function api(action, payload) {
-                    if (!apiUrl) return Promise.reject(new Error('REPORT_API_URL_MISSING'));
-
-                    var controller = new AbortController();
-                    var timeout = setTimeout(function () {
-                        controller.abort();
-                    }, REQUEST_TIMEOUT_MS);
-                    var url = new URL(apiUrl);
-                    var body = Object.assign({ action: action }, payload || {});
-
-                    Object.keys(body).forEach(function (key) {
-                        if (body[key] !== undefined && body[key] !== null) {
-                            url.searchParams.set(key, String(body[key]));
-                        }
-                    });
-
-                    return fetch(url.toString(), {
-                        method: 'GET',
-                        cache: 'no-store',
-                        redirect: 'follow',
-                        signal: controller.signal,
-                    })
-                        .then(function (response) {
-                            if (!response.ok) throw new Error('REPORT_HTTP_ERROR');
-                            return response.json();
-                        })
-                        .finally(function () {
-                            clearTimeout(timeout);
-                        });
+                    if (!window.SURLStaticApi || typeof window.SURLStaticApi.api !== 'function') {
+                        return Promise.reject(new Error('REPORT_API_URL_MISSING'));
+                    }
+                    return window.SURLStaticApi.api(apiUrl, REQUEST_TIMEOUT_MS, action, payload);
                 }
 
                 function getSelectedReason() {
@@ -542,7 +517,7 @@
                     button.disabled = true;
                     setStatus('Submitting report...', '');
 
-                    getNetworkContext()
+                    (hasAnalyticsConsent() ? getNetworkContext() : Promise.resolve({}))
                         .then(function (networkContext) {
                             return api(
                                 'report',

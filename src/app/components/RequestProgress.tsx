@@ -1,6 +1,10 @@
-import type { RequestProgressState } from '../../lib/loadingProgress.ts';
+import { useRequestProgress } from '../hooks/useRequestProgress.ts';
 
-export function RequestProgress({ progress }: { progress: RequestProgressState }) {
+export function RequestProgress({ active, timeoutMs }: { active: boolean; timeoutMs: number }) {
+    const progress = useRequestProgress(active, timeoutMs);
+
+    if (!active) return null;
+
     return (
         <div className="request-progress" role="status" aria-live="polite">
             <div className="request-progress__header">
@@ -17,7 +21,7 @@ export function RequestProgress({ progress }: { progress: RequestProgressState }
             >
                 <span
                     className="request-progress__bar-fill"
-                    style={{ width: `${progress.percent}%` }}
+                    style={{ transform: `scaleX(${progress.percent / 100})` }}
                 />
             </div>
             <p>{progress.detail}</p>

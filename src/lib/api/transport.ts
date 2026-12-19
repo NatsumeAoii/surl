@@ -5,6 +5,12 @@ import type { CallScriptOptions, ScriptAction, ScriptParams } from './types.ts';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
+function normalizeTimeout(timeoutMs: number | undefined): number {
+    return typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? timeoutMs
+        : DEFAULT_TIMEOUT_MS;
+}
+
 export async function requestOnce<T>(
     scriptUrl: string,
     action: ScriptAction,
@@ -16,7 +22,7 @@ export async function requestOnce<T>(
     const controller = new AbortController();
     const timeoutId = windowSetTimeout(
         () => controller.abort(),
-        options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        normalizeTimeout(options.timeoutMs),
     );
 
     try {

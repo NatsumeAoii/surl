@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 
-const CACHE_NAME = 'ntsm-url-v5';
+const CACHE_NAME = 'ntsm-url-v6';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const STATIC_ASSETS = [
     '/surl/',
@@ -8,9 +8,14 @@ const STATIC_ASSETS = [
     '/surl/404.html',
     '/surl/report.html',
     '/surl/static-config.js',
+    '/surl/static-api.js',
+    '/surl/boot-fallback.js',
     '/surl/favicon.svg',
     '/surl/manifest.json',
     '/surl/og-image.svg',
+    '/surl/og-image.png',
+    '/surl/icon-192.png',
+    '/surl/icon-512.png',
     '/surl/robots.txt',
     '/surl/sitemap.xml',
 ];
@@ -42,6 +47,14 @@ async function putWithTimestamp(cache, request, response) {
             headers,
         }),
     );
+}
+
+async function safeCachePut(cache, request, response) {
+    try {
+        await putWithTimestamp(cache, request, response);
+    } catch (error) {
+        console.warn('[sw] cache write skipped:', error);
+    }
 }
 
 async function matchFresh(cache, request) {
@@ -83,20 +96,25 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
     event.waitUntil(
-        caches
-            .keys()
-            .then((keys) =>
-                Promise.all(
-                    keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)),
-                ),
-            ),
+        (async () => {
+            const keys = await caches.keys();
+            await Promise.all(
+                keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)),
+            );
+            const cache = await caches.open(CACHE_NAME);
+            const requests = await cache.keys();
+            await Promise.all(requests.map((request) => matchFresh(cache, request)));
+        })(),
     );
     self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
+    if (event.request.method !== 'GET') return;
+
     const url = new URL(event.request.url);
 
+    if (url.origin !== self.location.origin || !url.pathname.startsWith('/surl/')) return;
     if (!isCacheable(url) || isApiCall(url)) return;
 
     if (isRuntimeConfig(url)) {
@@ -105,7 +123,7 @@ self.addEventListener('fetch', (event) => {
                 try {
                     const response = await fetch(event.request);
                     if (response.ok) {
-                        await putWithTimestamp(cache, event.request, response);
+                        await safeCachePut(cache, event.request, response);
                     }
                     return response;
                 } catch (_) {
@@ -122,7 +140,7 @@ self.addEventListener('fetch', (event) => {
                 .then(async (response) => {
                     if (response.ok) {
                         const cache = await caches.open(CACHE_NAME);
-                        await putWithTimestamp(cache, event.request, response);
+                        await safeCachePut(cache, event.request, response);
                     }
                     return response;
                 })
@@ -139,11 +157,15 @@ self.addEventListener('fetch', (event) => {
             const cached = await matchFresh(cache, event.request);
             if (cached) return cached;
 
-            const response = await fetch(event.request);
-            if (response.ok && isCacheable(url)) {
-                await putWithTimestamp(cache, event.request, response);
+            try {
+                const response = await fetch(event.request);
+                if (response.ok && isCacheable(url)) {
+                    await safeCachePut(cache, event.request, response);
+                }
+                return response;
+            } catch (_) {
+                return (await matchFresh(cache, event.request)) || Response.error();
             }
-            return response;
         }),
     );
 });

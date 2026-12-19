@@ -1,7 +1,7 @@
 {
     "name": "surl",
     "private": true,
-    "version": "1.0.2-b",
+    "version": "1.0.3",
     "description": "Serverless URL shortener with a React/Vite frontend and Google Apps Script backend.",
     "homepage": "https://natsumeaoii.github.io/surl/",
     "license": "MIT",

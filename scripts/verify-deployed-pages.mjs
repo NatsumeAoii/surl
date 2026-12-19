@@ -56,7 +56,9 @@ async function retry(label, operation) {
         }
     }
 
-    throw new Error(`${label} failed after ${maxAttempts} attempts: ${lastError.message}`);
+    const message =
+        lastError && typeof lastError.message === 'string' ? lastError.message : String(lastError);
+    throw new Error(`${label} failed after ${maxAttempts} attempts: ${message}`);
 }
 
 async function getText(url) {
@@ -107,7 +109,18 @@ async function main() {
     const scriptUrl = withCacheBust(new URL(scriptMatch[1], siteUrl));
     const manifestUrl = withCacheBust(new URL(manifestMatch[1], siteUrl));
     const manifestText = await getText(manifestUrl);
-    const manifest = JSON.parse(manifestText);
+
+    let manifest;
+    try {
+        manifest = JSON.parse(manifestText);
+    } catch (error) {
+        throw new Error(
+            `Deployed manifest is not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+        );
+    }
+    if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) {
+        throw new Error('Deployed manifest must be a JSON object.');
+    }
 
     if (
         manifest.id !== basePath ||
@@ -118,6 +131,20 @@ async function main() {
     }
 
     await assertFetchable(scriptUrl);
+
+    for (const pageName of ['404.html', 'report.html']) {
+        const pageText = await getText(withCacheBust(new URL(pageName, siteUrl)));
+        if (!pageText.includes('src="./static-config.js"')) {
+            throw new Error(`Deployed ${pageName} does not load static-config.js.`);
+        }
+    }
+
+    const staticConfigText = await getText(withCacheBust(new URL('static-config.js', siteUrl)));
+    if (!staticConfigText.includes('SURL_STATIC_CONFIG')) {
+        throw new Error('Deployed static-config.js does not define SURL_STATIC_CONFIG.');
+    }
+
+    await assertFetchable(withCacheBust(new URL('sw.js', siteUrl)));
 
     console.log('Deployed GitHub Pages smoke check passed.');
 }

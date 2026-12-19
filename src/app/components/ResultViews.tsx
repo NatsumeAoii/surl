@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { formatExpiry } from '../../lib/url.ts';
 import {
     CheckIcon,
@@ -40,12 +41,19 @@ export function ResultView({
     onToggleShare,
     onReset,
 }: ResultViewProps) {
+    const resultLinkRef = useRef<HTMLAnchorElement>(null);
+
+    useEffect(() => {
+        resultLinkRef.current?.focus({ preventScroll: true });
+    }, []);
+
     return (
         <div className="result-view">
             <div className="result-card">
                 <div className="result-card__content">
                     <span className="result-label">Shortened URL</span>
                     <a
+                        ref={resultLinkRef}
                         href={resultUrl}
                         target="_blank"
                         rel="noopener noreferrer"
@@ -76,7 +84,7 @@ export function ResultView({
                 </div>
                 <div className="result-actions">
                     <button
-                        className="icon-btn"
+                        className="btn btn-primary btn-sm"
                         onClick={onCopy}
                         aria-label="Copy URL"
                         type="button"
@@ -84,9 +92,10 @@ export function ResultView({
                         data-tooltip-position="left"
                     >
                         {copied ? <CheckIcon /> : <CopyIcon />}
+                        {copied ? 'Copied!' : 'Copy'}
                     </button>
                     <button
-                        className="icon-btn"
+                        className="btn btn-ghost btn-sm"
                         onClick={onToggleQR}
                         aria-label="Show QR code"
                         type="button"
@@ -94,9 +103,10 @@ export function ResultView({
                         data-tooltip-position="left"
                     >
                         <QRIcon />
+                        QR code
                     </button>
                     <button
-                        className="icon-btn"
+                        className="btn btn-ghost btn-sm"
                         onClick={onToggleShare}
                         aria-label="Share"
                         type="button"
@@ -104,13 +114,19 @@ export function ResultView({
                         data-tooltip-position="left"
                     >
                         <ShareIcon />
+                        Share
                     </button>
                 </div>
             </div>
 
             {showQR && qrDataUrl && (
                 <div className="qr-container">
-                    <img src={qrDataUrl} alt="QR Code" width={180} height={180} />
+                    <img
+                        src={qrDataUrl}
+                        alt="QR code for this short link"
+                        width={180}
+                        height={180}
+                    />
                     <a
                         href={qrDataUrl}
                         download="surl-qr.png"
@@ -129,6 +145,7 @@ export function ResultView({
                         target="_blank"
                         rel="noopener noreferrer"
                         className="share-btn share-btn--twitter"
+                        aria-label="Share on X"
                         title="Share on X"
                         data-tooltip="Share on X"
                     >
@@ -139,6 +156,7 @@ export function ResultView({
                         target="_blank"
                         rel="noopener noreferrer"
                         className="share-btn share-btn--whatsapp"
+                        aria-label="Share on WhatsApp"
                         title="Share on WhatsApp"
                         data-tooltip="Share on WhatsApp"
                     >
@@ -149,6 +167,7 @@ export function ResultView({
                         target="_blank"
                         rel="noopener noreferrer"
                         className="share-btn share-btn--telegram"
+                        aria-label="Share on Telegram"
                         title="Share on Telegram"
                         data-tooltip="Share on Telegram"
                     >
@@ -158,7 +177,7 @@ export function ResultView({
             )}
 
             <button
-                className="btn btn-success"
+                className="btn btn-ghost"
                 onClick={onReset}
                 type="button"
                 data-tooltip="Reset the form"
@@ -182,9 +201,15 @@ export function BulkResultView({
     onCopyAllBulk,
     onReset,
 }: BulkResultViewProps) {
+    const summaryRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        summaryRef.current?.focus({ preventScroll: true });
+    }, []);
+
     return (
         <div className="result-view">
-            <div className="result-summary">
+            <div className="result-summary" ref={summaryRef} tabIndex={-1}>
                 <span className="result-label">Batch complete</span>
                 <strong>
                     {bulkResults.filter((result) => result.ok).length}/{bulkResults.length}{' '}
@@ -212,7 +237,7 @@ export function BulkResultView({
                                     className="icon-btn icon-btn--sm"
                                     onClick={() => onCopy(result.shortUrl)}
                                     type="button"
-                                    aria-label="Copy"
+                                    aria-label={`Copy ${result.shortUrl}`}
                                     data-tooltip="Copy short URL"
                                     data-tooltip-position="left"
                                 >
@@ -235,7 +260,27 @@ export function BulkResultView({
                     Copy All Short URLs
                 </button>
                 <button
-                    className="btn btn-success"
+                    className="btn btn-ghost"
+                    type="button"
+                    data-tooltip="Download successful pairs as a text file"
+                    onClick={() => {
+                        const lines = bulkResults
+                            .filter((result) => result.ok && result.shortUrl)
+                            .map((result) => `${result.url}\t${result.shortUrl}`);
+                        if (lines.length === 0) return;
+                        const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
+                        const objectUrl = URL.createObjectURL(blob);
+                        const anchor = document.createElement('a');
+                        anchor.href = objectUrl;
+                        anchor.download = 'surl-links.txt';
+                        anchor.click();
+                        URL.revokeObjectURL(objectUrl);
+                    }}
+                >
+                    Download .txt
+                </button>
+                <button
+                    className="btn btn-ghost"
                     onClick={onReset}
                     type="button"
                     data-tooltip="Start another batch"

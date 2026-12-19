@@ -9,7 +9,7 @@ This repository currently shows one active development line:
 | `main`                   | Yes                                                 |
 | Older released snapshots | No, unless the maintainer explicitly says otherwise |
 
-The package version in `package.json` is `1.0.2-b`. There are no visible long-term support branches in this repository.
+The package version in `package.json` is `1.0.3`. There are no visible long-term support branches in this repository.
 
 ## Reporting a Vulnerability
 
