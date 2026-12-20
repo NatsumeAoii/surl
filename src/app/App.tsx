@@ -61,8 +61,14 @@ export default function App() {
     const [resultProtected, setResultProtected] = useState(false);
 
     const [userUid, setUserUid] = useState<string | null>(getUID);
-    const { historyLinks, setHistoryLinks, historyLoading, historyError, fetchHistory } =
-        useHistory();
+    const {
+        historyLinks,
+        setHistoryLinks,
+        historyLoading,
+        historyError,
+        setHistoryError,
+        fetchHistory,
+    } = useHistory();
     const [rightPanelMenu, setRightPanelMenu] = useState<RightPanelMenu>('profile');
 
     const [view, setView] = useState<AppView>('form');
@@ -214,6 +220,7 @@ export default function App() {
         setBulkUrls,
         setMode,
         setHistoryLinks,
+        setHistoryError,
         fetchHistory,
         urlInputRef,
         aliasInputRef,

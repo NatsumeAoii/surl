@@ -75,6 +75,7 @@ export async function copyText(text: string): Promise<boolean> {
     try {
         return document.execCommand('copy');
     } catch {
+        // Legacy execCommand fallback failed; caller shows a manual-copy message.
         return false;
     } finally {
         textarea.remove();

@@ -250,7 +250,7 @@ export function SingleLinkForm(props: SingleLinkFormProps) {
             <button
                 className="btn btn-primary"
                 type="submit"
-                disabled={loading}
+                disabled={loading || !longUrl.trim()}
                 data-tooltip="Create a short URL"
             >
                 {loading ? (

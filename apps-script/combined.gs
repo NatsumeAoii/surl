@@ -1052,17 +1052,6 @@ function buildAliasMap_(data) {
     return aliases;
 }
 
-function buildReusableUrlMap_(data, requestedUrls) {
-    var rows = buildReusableRowMap_(data, requestedUrls);
-    var urls = {};
-    for (var storedUrl in rows) {
-        if (Object.prototype.hasOwnProperty.call(rows, storedUrl)) {
-            urls[storedUrl] = rows[storedUrl].alias;
-        }
-    }
-    return urls;
-}
-
 function buildReusableRowMap_(data, requestedUrls) {
     var rows = {};
     for (var i = 0; i < data.length; i++) {
@@ -1078,11 +1067,6 @@ function buildReusableRowMap_(data, requestedUrls) {
         }
     }
     return rows;
-}
-
-function findReusableAliasForUrl_(data, targetUrl) {
-    var reusable = findReusableRowForUrl_(data, targetUrl);
-    return reusable ? reusable.alias : '';
 }
 
 function findReusableRowForUrl_(data, targetUrl) {

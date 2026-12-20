@@ -55,6 +55,7 @@ interface UseShortenDeps {
     setBulkUrls: Dispatch<SetStateAction<string>>;
     setMode: Dispatch<SetStateAction<LinkMode>>;
     setHistoryLinks: Dispatch<SetStateAction<HistoryLink[]>>;
+    setHistoryError: Dispatch<SetStateAction<string>>;
     fetchHistory: () => Promise<void>;
     urlInputRef: RefObject<HTMLInputElement | null>;
     aliasInputRef: RefObject<HTMLInputElement | null>;
@@ -354,9 +355,13 @@ export function useShorten(deps: UseShortenDeps) {
                 return;
             }
             if (data.ok) {
-                deps.setHistoryLinks((current) =>
-                    current.filter((entry) => entry.alias !== link.alias),
-                );
+                deps.setHistoryLinks((current) => {
+                    const next = current.filter((entry) => entry.alias !== link.alias);
+                    if (next.length === 0) {
+                        deps.setHistoryError('No links found. Shorten your first URL!');
+                    }
+                    return next;
+                });
                 deps.showToast('Link deleted.');
             } else {
                 deps.showToast(

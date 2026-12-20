@@ -272,6 +272,27 @@ describe('static redirect page script', () => {
         );
     });
 
+    it('shows a rate-limit message when preview is throttled', async () => {
+        const fetchImpl = vi.fn(async () =>
+            jsonResponse({
+                ok: false,
+                code: 'RATE_LIMITED',
+                error: 'Too many requests. Please wait a moment and try again.',
+            }),
+        );
+        const { documentFake } = loadStaticPage('public/404.html', {
+            pathname: '/surl/abc123',
+            fetchImpl,
+            staticConfig: scriptConfig,
+        });
+
+        await flushPromises();
+
+        expect(documentFake.getElementById('s-error').classList.contains('hidden')).toBe(false);
+        expect(documentFake.getElementById('err-title').textContent).toContain('Too many requests');
+        expect(documentFake.getElementById('err-msg').textContent).toContain('wait a moment');
+    });
+
     it('does not trim passwords entered on the unlock page', async () => {
         const requestedUrls: string[] = [];
         const fetchImpl = vi.fn(async (url: string) => {

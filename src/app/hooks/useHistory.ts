@@ -73,5 +73,12 @@ export function useHistory() {
         }
     }, []);
 
-    return { historyLinks, setHistoryLinks, historyLoading, historyError, fetchHistory };
+    return {
+        historyLinks,
+        setHistoryLinks,
+        historyLoading,
+        historyError,
+        setHistoryError,
+        fetchHistory,
+    };
 }

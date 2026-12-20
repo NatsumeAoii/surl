@@ -412,9 +412,15 @@ export function RightPanel({
                             className="btn btn-ghost btn-sm"
                             onClick={fetchHistory}
                             type="button"
-                            data-tooltip="Refresh saved links"
+                            data-tooltip={
+                                historyError && !historyError.startsWith('No links found')
+                                    ? 'Retry loading saved links'
+                                    : 'Refresh saved links'
+                            }
                         >
-                            Refresh
+                            {historyError && !historyError.startsWith('No links found')
+                                ? 'Retry'
+                                : 'Refresh'}
                         </button>
                     )}
                 </div>

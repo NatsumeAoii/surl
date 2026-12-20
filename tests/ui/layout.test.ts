@@ -58,12 +58,14 @@ describe('workspace layout structure', () => {
         );
         expect(singleForm).toContain('data-tooltip="Show expiration and password options"');
         expect(singleForm).toContain('data-tooltip="Create a short URL"');
-        expect(resultViews).toContain('data-tooltip="Copy all successful short URLs"');
+        expect(resultViews).toContain('Copy all successful short URLs');
+        expect(resultViews).toContain('No successful short URLs to copy');
         expect(rightPanel).toContain('data-tooltip="View current link profile"');
         expect(rightPanel).toMatch(
             /data-tooltip=\{\s*!historyUnlocked\s+\?\s+'Accept cookies to view My Links'\s+:\s+'View saved links'\s+\}/,
         );
-        expect(rightPanel).toContain('data-tooltip="Refresh saved links"');
+        expect(rightPanel).toContain('Refresh saved links');
+        expect(rightPanel).toContain('Retry loading saved links');
         expect(app).toContain('data-tooltip="Open GitHub repository"');
         expect(app).toMatch(/data-tooltip="Report an issue"\s+data-tooltip-position="left"/);
         expect(consent).toContain('data-tooltip="Allow anonymous usage cookies"');
@@ -132,7 +134,7 @@ describe('workspace layout structure', () => {
         expect(resultViews).toContain('function ResultView');
         expect(resultViews).toContain('function BulkResultView');
         expect(resultViews).toContain('download="surl-qr.png"');
-        expect(resultViews).toContain('data-tooltip="Copy all successful short URLs"');
+        expect(resultViews).toContain('Copy all successful short URLs');
         expect(app).not.toContain('className="workspace-intro"');
         expect(app).not.toContain('workspace-intro__copy');
         expect(app).not.toContain('workspace-intro__status');

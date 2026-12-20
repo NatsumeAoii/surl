@@ -9,7 +9,7 @@
         <link rel="icon" type="image/svg+xml" href="/surl/favicon.svg" />
         <meta
             http-equiv="Content-Security-Policy"
-            content="default-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com http://localhost:* http://127.0.0.1:*; frame-src http: https:; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+            content="default-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com http://localhost:* http://127.0.0.1:*; frame-src http: https:; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'"
         />
         <style>
             :root {
@@ -645,6 +645,33 @@
                     showState('s-error');
                 }
 
+                function handleKnownApiError(data) {
+                    var code = data && data.code;
+                    if (code === 'LINK_EXPIRED' || (data && data.error === 'expired')) {
+                        fail(
+                            'Link expired',
+                            'This short URL has expired and is no longer available.',
+                        );
+                        return true;
+                    }
+                    if (code === 'RATE_LIMITED') {
+                        fail(
+                            'Too many requests',
+                            (data && typeof data.error === 'string' && data.error) ||
+                                'Please wait a moment and try again.',
+                        );
+                        return true;
+                    }
+                    if (code === 'NOT_FOUND' || code === 'MISSING_PARAM') {
+                        fail(
+                            'Link not found',
+                            'This short URL does not exist or has been removed.',
+                        );
+                        return true;
+                    }
+                    return false;
+                }
+
                 function updateDestinationSummary(value) {
                     var meta = [];
 
@@ -836,7 +863,6 @@
 
                 function loadDestinationPreview(value) {
                     var requestId = ++previewReadRequestId;
-                    if (value !== null) showDestinationPreviewLoading();
 
                     if (value === null) {
                         setDestinationPreview('');
@@ -855,6 +881,7 @@
                         return;
                     }
 
+                    showDestinationPreviewLoading();
                     api('read', { name: slug, password: '' })
                         .then(function (data) {
                             if (requestId !== previewReadRequestId) return;
@@ -873,13 +900,7 @@
                                 setDestinationPreview(data.url);
                                 return;
                             }
-                            if (data.code === 'LINK_EXPIRED' || data.error === 'expired') {
-                                fail(
-                                    'Link expired',
-                                    'This short URL has expired and is no longer available.',
-                                );
-                                return;
-                            }
+                            if (handleKnownApiError(data)) return;
                             if (data.code === 'PASSWORD_REQUIRED' || data.needsPassword) {
                                 showState('s-password');
                                 $('pwd-input').focus();
@@ -1008,20 +1029,14 @@
                             }
 
                             closeDestinationTab(destinationWindow);
-                            if (data.code === 'LINK_EXPIRED' || data.error === 'expired') {
-                                fail(
-                                    'Link expired',
-                                    'This short URL has expired and is no longer available.',
-                                );
-                            } else if (
-                                data.code === 'WRONG_PASSWORD' ||
-                                data.error === 'wrong_password'
-                            ) {
+                            if (data.code === 'WRONG_PASSWORD' || data.error === 'wrong_password') {
                                 showState('s-password');
                                 $('pwd-error').textContent = 'Incorrect password.';
                                 $('pwd-error').classList.remove('hidden');
                             } else if (data.code === 'PASSWORD_REQUIRED' || data.needsPassword) {
                                 showState('s-password');
+                            } else if (handleKnownApiError(data)) {
+                                return;
                             } else {
                                 fail(
                                     'Link not found',
@@ -1084,6 +1099,7 @@
                         }
 
                         if (!data.ok) {
+                            if (handleKnownApiError(data)) return;
                             fail(
                                 'Link not found',
                                 'This short URL does not exist or has been removed.',

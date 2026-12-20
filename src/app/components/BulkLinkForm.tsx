@@ -27,6 +27,7 @@ export function BulkLinkForm({
     bulkTextareaRef,
 }: BulkLinkFormProps) {
     const bulkCount = bulkUrls.split('\n').filter((line) => line.trim()).length;
+    const isOverLimit = bulkCount > config.maxBulkUrls;
 
     return (
         <form className="command-form command-form--create" onSubmit={onSubmit} noValidate>
@@ -41,8 +42,8 @@ export function BulkLinkForm({
                     }
                     value={bulkUrls}
                     onChange={(event) => onBulkUrlsChange(event.target.value)}
-                    aria-invalid={!!error}
-                    aria-describedby={error ? 'bulk-error' : undefined}
+                    aria-invalid={!!error || isOverLimit}
+                    aria-describedby={error || isOverLimit ? 'bulk-error' : undefined}
                     rows={7}
                     title={`Paste one URL per line, up to ${config.maxBulkUrls}.`}
                 />
@@ -58,13 +59,19 @@ export function BulkLinkForm({
                     {error}
                 </p>
             )}
+            {!error && isOverLimit && (
+                <p className="error-msg" id="bulk-error" role="alert">
+                    Remove {bulkCount - config.maxBulkUrls} URL(s) to stay within the{' '}
+                    {config.maxBulkUrls}-link limit.
+                </p>
+            )}
 
             <RequestProgress active={loading} timeoutMs={config.requestTimeoutMs} />
 
             <button
                 className="btn btn-primary"
                 type="submit"
-                disabled={loading}
+                disabled={loading || bulkCount === 0 || isOverLimit}
                 data-tooltip="Create short URLs for every valid line"
             >
                 {loading ? (

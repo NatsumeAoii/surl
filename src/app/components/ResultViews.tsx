@@ -202,18 +202,34 @@ export function BulkResultView({
     onReset,
 }: BulkResultViewProps) {
     const summaryRef = useRef<HTMLDivElement>(null);
+    const successCount = bulkResults.filter((result) => result.ok && result.shortUrl).length;
 
     useEffect(() => {
         summaryRef.current?.focus({ preventScroll: true });
     }, []);
+
+    const handleDownload = () => {
+        const lines = bulkResults
+            .filter((result) => result.ok && result.shortUrl)
+            .map((result) => `${result.url}\t${result.shortUrl}`);
+        if (lines.length === 0) return;
+        const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
+        const objectUrl = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = objectUrl;
+        anchor.download = 'surl-links.txt';
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
+    };
 
     return (
         <div className="result-view">
             <div className="result-summary" ref={summaryRef} tabIndex={-1}>
                 <span className="result-label">Batch complete</span>
                 <strong>
-                    {bulkResults.filter((result) => result.ok).length}/{bulkResults.length}{' '}
-                    succeeded
+                    {successCount}/{bulkResults.length} succeeded
                 </strong>
             </div>
             <div className="bulk-results">
@@ -255,27 +271,25 @@ export function BulkResultView({
                     className="btn btn-primary"
                     onClick={onCopyAllBulk}
                     type="button"
-                    data-tooltip="Copy all successful short URLs"
+                    disabled={successCount === 0}
+                    data-tooltip={
+                        successCount === 0
+                            ? 'No successful short URLs to copy'
+                            : 'Copy all successful short URLs'
+                    }
                 >
                     Copy All Short URLs
                 </button>
                 <button
                     className="btn btn-ghost"
                     type="button"
-                    data-tooltip="Download successful pairs as a text file"
-                    onClick={() => {
-                        const lines = bulkResults
-                            .filter((result) => result.ok && result.shortUrl)
-                            .map((result) => `${result.url}\t${result.shortUrl}`);
-                        if (lines.length === 0) return;
-                        const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
-                        const objectUrl = URL.createObjectURL(blob);
-                        const anchor = document.createElement('a');
-                        anchor.href = objectUrl;
-                        anchor.download = 'surl-links.txt';
-                        anchor.click();
-                        URL.revokeObjectURL(objectUrl);
-                    }}
+                    disabled={successCount === 0}
+                    data-tooltip={
+                        successCount === 0
+                            ? 'No successful short URLs to download'
+                            : 'Download successful pairs as a text file'
+                    }
+                    onClick={handleDownload}
                 >
                     Download .txt
                 </button>
